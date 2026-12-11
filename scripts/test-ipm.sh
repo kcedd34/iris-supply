@@ -11,7 +11,8 @@ trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
 echo "waiting for IRIS..."
 until docker exec "$NAME" iris session IRIS -U SC 'halt' >/dev/null 2>&1; do sleep 3; done
 sleep 25
-docker exec -i "$NAME" iris session IRIS -U SC <<'OS'
+# The client goes into %SYS, which makes the zpm command available in every namespace, including SC.
+docker exec -i "$NAME" iris session IRIS -U %SYS <<'OS'
 set r=##class(%Net.HttpRequest).%New()
 set r.Server="pm.community.intersystems.com"
 set r.SSLConfiguration="ISC.FeatureTracker.SSL.Config"

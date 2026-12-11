@@ -41,7 +41,11 @@ ClassMethod FromModule(home As %String) As %Status
 {
     if $extract(home,*)="/" set home=$extract(home,1,*-1)
     set ^RushDesk.Config("home")=home
-    quit ..Run()
+    set st=..Run()
+    // SQL DDL (the reporting views) ends the transaction IPM opened around the load. IPM commits it afterwards,
+    // so one is opened again here to leave it in the state it expects.
+    if $tlevel=0 tstart
+    quit st
 }
 
 /// The SCO cubes the SCO dashboards read.
