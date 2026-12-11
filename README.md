@@ -1,0 +1,122 @@
+# RushDesk
+
+**Monday morning for a warehouse manager, built on InterSystems Supply Chain Orchestrator.** It answers the three questions Sam has before the first coffee: who do I call, which lot do I pack, and what do I move before the damp air arrives.
+
+## TL;DR
+
+- One command starts the Supply Chain Orchestrator Community Edition with RushDesk installed: `docker compose up -d --build`, then open <http://localhost:8080>.
+- **Supplier KPI:** on-time delivery by supplier from purchase orders and supply shipments, as an SCO analytics cube and Business KPI.
+- **Next-expiring lot API:** `GET /api/rushdesk/v1/items/{id}/next-lot` returns the in-stock lot that expires next, skipping expired lots and lots inside the three-week shipping window.
+- **Humidity alerts:** hourly weather for the warehouse is ingested through the SCO production, and every damp spell becomes an SCO issue that names the lots to move.
+- **Warehouse dashboard:** a web interface for Sam, plus an InterSystems IRIS BI dashboard over the SCO cubes.
+- Works offline: if the weather service cannot be reached, a recorded series of real hourly readings is used.
+
+![The Monday brief](docs-assets/brief.png)
+
+## For judges: two minutes
+
+1. Open the demo: **{{DEMO_URL}}** (no login). Video: **{{VIDEO_URL}}**.
+2. The **Monday brief** opens with the to-do list. The first two items are the suppliers to call, with names and phone numbers.
+3. Open **Next lot**. The packer gets `LOT-111F92EF` for the cookies, with the aisle and bay. The line under it counts the five lots it skipped because they expire inside three weeks.
+4. Press **Monday Dec 14, 08:00** at the top. The brief now says the air is damp right now: a 37-hour storm with a 96% peak.
+5. Open **Humidity**, press **Show lots at risk** on a spell, then **Refresh weather**. The refresh runs the SCO production and reports which issues it created, refreshed or closed.
+6. Open **Issues**. The same alerts are in SCO Issue Management.
+7. Press `Ctrl K` anywhere to jump to a supplier, an item or a page.
+
+## Run it
+
+Requirements: Docker with Compose, 8 GB of RAM, 10 GB of disk, internet access for the first build.
+
+```bash
+git clone https://github.com/kcedd34/iris-supply.git
+cd iris-supply
+docker compose up -d --build
+```
+
+The first build downloads the SCO image (4 GB) and installs the application in about five minutes. When `docker compose ps` shows the three services up:
+
+| What | Where |
+|---|---|
+| RushDesk | <http://localhost:8080> |
+| API description (OpenAPI) | <http://localhost:8080/api/rushdesk/v1/openapi> |
+| SCO Management Portal and APIs | <http://localhost:52773/csp/sys/UtilHome.csp>, user `SuperUser`, password `SYS` |
+| IRIS BI dashboard | <http://localhost:52773/csp/sys/exp/_DeepSee.UserPortal.DashboardViewer.zen?$NAMESPACE=SC&DASHBOARD=RushDesk/Warehouse.dashboard> |
+
+Port 8080 taken? `RUSHDESK_PORT=8090 docker compose up -d --build`. Other settings are in `.env.example`. To start over: `docker compose down -v`.
+
+Try the API without the interface:
+
+```bash
+curl -s "http://localhost:8080/api/rushdesk/v1/items/PART003/next-lot"
+curl -s "http://localhost:8080/api/rushdesk/v1/items/PART003/next-lot?asOf=2026-12-26"
+```
+
+## What Sam gets
+
+| Contest task | What it does | SCO features used |
+|---|---|---|
+| **1. Supplier performance KPI** | On time means the goods reached the dock on or before the purchase order's requested delivery date. Prairie Crunch Snacks (60%) and Golden Oven Bakery (64%) are late too often; the other four are at 90% or better. Each supplier has a contact, a weekly trend, the shipments still on the road and the orders not shipped yet. | Analytics Cube `SupplierDeliveryCube`, Business KPI `RushDeskSupplierOnTime` |
+| **2. Next-expiring lot API** | The in-stock lot that expires next, skipping expired lots, empty lots and lots that expire within 21 days. Also lists every lot with its verdict, and builds a pick list for a basket from its bill of materials. | SCO inventory data (`SC_Data.ProductInventory`), IRIS REST API |
+| **3. Humidity alerts** | Hourly humidity for the warehouse coordinates from Open-Meteo, stored as SCO data. A spell of 6 or more hours at 80% or above raises an issue. The issue says which lots are at risk, because the zone each lot sits in decides how damp its air gets. | Data Integration (production items), Analytics Cube `WarehouseHumidityCube`, Business KPI `RushDeskDampHoursAhead`, Issue Management |
+| **4. Warehouse dashboard** | The Monday brief, suppliers, next lot, humidity, orders and revenue, issues. Late store orders, revenue by product, share of expiring stock and the three functions above. A second dashboard lives in IRIS BI. | Analytics Cube, Business KPI, Dashboard |
+
+How the rules are applied is in [DETAILS.md](DETAILS.md).
+
+## Technology bonuses
+
+| Bonus | Points | Status | Where |
+|---|---|---|---|
+| Build Your Own Dataset | 3 | Claimed | `data/extended/` adds warehouse zones, lot placements, supplier contacts and humidity sensitivity, generated by `scripts/generate_extended_dataset.py`. They load as SCO custom objects. |
+| Business Intelligence Visualization | 3 | {{BI_STATUS}} | `bi/`, Apache Superset on the SCO tables |
+| Embedded Python | 3 | Claimed | Loader, delivery lead times, weather episodes, lot selection and the brief are Python running inside IRIS: `src/python/rushdesk/` |
+| Docker Container Usage | 2 | Claimed | `Dockerfile`, `docker-compose.yml`; commands above |
+| IPM Package Deployment | 2 | {{IPM_STATUS}} | `module.xml`. `zpm "install rushdesk"`, then check `curl localhost:52773/api/rushdesk/v1/health` |
+| Online Demo | 2 | Claimed | {{DEMO_URL}}, no credentials needed |
+| Implement an InterSystems Community Idea | 4 | {{IDEA_STATUS}} | |
+| Find a Bug in Supply Chain Orchestrator | up to 3 | {{BUG_STATUS}} | |
+| Complete the Survey | 1 | {{SURVEY_STATUS}} | |
+| First Article on Developer Community | 2 | {{ARTICLE1_STATUS}} | |
+| Second Article on Developer Community | 1 | {{ARTICLE2_STATUS}} | |
+| Video | 3 | {{VIDEO_STATUS}} | {{VIDEO_URL}} |
+
+## How it works
+
+```
+ Open-Meteo ──► WeatherService ─► WeatherProcess ─► OpenMeteoOperation ─┐   (production items inside SC)
+ (or recorded)                         │            ReplayOperation ─────┤
+                                       └──────────► HumidityStoreOperation
+                                                        │ readings → SC.Data.WarehouseHumidity
+                                                        │ spells   → SCO issues (REST API implementation)
+ CrunchCo CSV ─► Python loader ─► SC_Data tables ─► SupplierDeliveryCube / WarehouseHumidityCube ─► Business KPIs
+                                        │
+                   RushDesk.API.Router (/api/rushdesk) ─► Python queries ─► React interface (/rushdesk)
+```
+
+- The application lives in the `SC` namespace of the SCO image. Nothing in SCO is patched.
+- Every answer is evaluated **as of** a moment. The default is the dataset snapshot (Friday, December 11, 2026). The switcher at the top, or `?asOf=` on the API, moves the whole application.
+- Only the interface and the API are public. The SCO portal and its APIs stay on `127.0.0.1`.
+
+## Tests
+
+| Suite | Command | Count |
+|---|---|---|
+| Python (business rules, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 74 |
+| ObjectScript (installed system: API, KPIs, issues, production) | `scripts/test-objectscript.sh` | 7 classes |
+| Interface components | `cd frontend && npm test` | 38 |
+| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 73 |
+
+## Repository
+
+```
+src/RushDesk/       ObjectScript: install, REST router, integration production items, cube definitions
+src/python/         Embedded Python modules
+data/               CrunchCo dataset, extended dataset, recorded weather, humidity cube definition
+frontend/ ui/       React interface and its prebuilt copy
+tests/              Python and ObjectScript tests
+bi/                 Apache Superset setup
+deploy/ docker/     Web gateway, entrance proxy, image build scripts
+```
+
+## License
+
+MIT. The CrunchCo dataset in `data/dataset/` comes from the contest starter project, MIT licensed by InterSystems.

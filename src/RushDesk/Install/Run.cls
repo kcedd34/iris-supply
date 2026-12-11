@@ -20,6 +20,7 @@ ClassMethod Run(withData As %Boolean = 1) As %Status
     do ..Step("KPIs",##class(RushDesk.Install.Kpis).Run())
     do ..Step("production",##class(RushDesk.Install.Production).Run())
     if withData do ..Step("humidity issues",##class(RushDesk.Humidity.Service).Evaluate().%ToJSON())
+    do ..Step("reporting views",##class(RushDesk.Install.Views).Run())
     do ..Step("analytics dashboard",##class(RushDesk.Install.Dashboard).Run())
     do ..Step("web applications",##class(RushDesk.Install.WebApp).Run())
     do ..Step("privileges",##class(RushDesk.Install.Privileges).Run())
