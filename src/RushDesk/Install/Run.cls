@@ -15,14 +15,32 @@ ClassMethod Run(withData As %Boolean = 1) As %Status
         do ..Step("native cubes",..BuildNativeCubes())
         do ..Step("weather replay",##class(RushDesk.Humidity.Service).LoadReplay())
     }
+    do ..Step("humidity cube class",..LoadHumidityCube())
     do ..Step("humidity cube",##class(RushDesk.Cube.Humidity).Build())
     do ..Step("KPIs",##class(RushDesk.Install.Kpis).Run())
     do ..Step("production",##class(RushDesk.Install.Production).Run())
     if withData do ..Step("humidity issues",##class(RushDesk.Humidity.Service).Evaluate().%ToJSON())
+    do ..Step("analytics dashboard",##class(RushDesk.Install.Dashboard).Run())
     do ..Step("web applications",##class(RushDesk.Install.WebApp).Run())
     do ..Step("privileges",##class(RushDesk.Install.Privileges).Run())
     do ..Step("accounts",##class(RushDesk.Install.Security).Relax())
     quit $$$OK
+}
+
+/// The humidity cube reads a class that the data model API creates, so it is compiled after Model.Run
+/// and is kept outside the package that is compiled up front.
+ClassMethod LoadHumidityCube() As %String
+{
+    set st=$system.OBJ.Load(##class(RushDesk.Config).DataDir("cubes/RushDesk.Cube.Humidity.cls"),"ck-d")
+    quit $select($$$ISOK(st):"ok",1:$system.Status.GetErrorText(st))
+}
+
+/// Entry point for an IPM install: records where the files were copied, then installs.
+ClassMethod FromModule(home As %String) As %Status
+{
+    if $extract(home,*)="/" set home=$extract(home,1,*-1)
+    set ^RushDesk.Config("home")=home
+    quit ..Run()
 }
 
 /// The SCO cubes the SCO dashboards read.

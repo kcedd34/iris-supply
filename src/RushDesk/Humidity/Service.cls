@@ -47,9 +47,9 @@ ClassMethod ReplayReadings(asOf As %String) As %DynamicArray [ Language = python
     import json
     import sys
     import iris
-    sys.path.insert(0, "/opt/rushdesk/python")
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import weather
-    rows = weather.read_replay("/opt/rushdesk/data/weather/harrisburg-hourly.csv", asOf)
+    rows = weather.read_replay(iris.cls("RushDesk.Config").DataDir("weather/harrisburg-hourly.csv"), asOf)
     return iris.cls("%DynamicArray")._FromJSON(json.dumps(rows))
 }
 
@@ -76,7 +76,7 @@ ClassMethod Assess(asOf As %String, location As %String) As %String [ Language =
     import json
     import sys
     import iris
-    sys.path.insert(0, "/opt/rushdesk/python")
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import humidity
     cfg = {
         "high": float(iris.cls("RushDesk.Config").Get("humidityHigh")),

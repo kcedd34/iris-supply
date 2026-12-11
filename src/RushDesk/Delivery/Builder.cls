@@ -8,7 +8,7 @@ ClassMethod Rebuild() As %Integer [ Language = python ]
 {
     import sys
     import iris
-    sys.path.insert(0, "/opt/rushdesk/python")
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import delivery
     tolerance = int(iris.cls("RushDesk.Config").Get("onTimeToleranceDays"))
     return delivery.rebuild(lambda sql, *args: iris.sql.exec(sql, *args), tolerance)

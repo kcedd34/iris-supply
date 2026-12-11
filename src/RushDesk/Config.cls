@@ -36,6 +36,23 @@ ClassMethod Put(key As %String, value As %String)
     set ^RushDesk.Config(key)=value
 }
 
+/// Where the application files (python, data, ui) are installed. The Docker image uses /opt/rushdesk; an IPM install
+/// copies them under the instance's manager directory and records that location here.
+ClassMethod Home() As %String
+{
+    quit $get(^RushDesk.Config("home"),"/opt/rushdesk")
+}
+
+ClassMethod PythonPath() As %String
+{
+    quit ..Home()_"/python"
+}
+
+ClassMethod DataDir(name As %String = "") As %String
+{
+    quit ..Home()_"/data"_$select(name="":"",1:"/"_name)
+}
+
 ClassMethod Reset()
 {
     kill ^RushDesk.Config

@@ -2,13 +2,10 @@
 Class RushDesk.Data.Loader
 {
 
-/// Directory the application files are copied to by the installer.
-Parameter HOME = "/opt/rushdesk";
-
 /// Loads every dataset file that is not loaded yet. Returns the number of rows per table as a JSON object.
 ClassMethod Run(directory As %String = "", only As %String = "") As %DynamicObject
 {
-    set:directory="" directory=..#HOME_"/data/dataset"
+    set:directory="" directory=##class(RushDesk.Config).DataDir("dataset")
     set result={}
     set counts=..LoadPython(directory, only)
     set iter=counts.%GetIterator()
@@ -21,9 +18,9 @@ ClassMethod RunExtended(directory As %String = "") As %DynamicObject [ Language 
 {
     import sys
     import iris
-    sys.path.insert(0, "/opt/rushdesk/python")
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import loader
-    directory = directory or "/opt/rushdesk/data/extended"
+    directory = directory or iris.cls("RushDesk.Config").DataDir("extended")
     counts = loader.load_all(directory, lambda sql, *args: iris.sql.exec(sql, *args), None, loader.EXTENDED_SPECS)
     result = iris.cls("%DynamicObject")._New()
     for table, rows in counts.items():
@@ -36,7 +33,7 @@ ClassMethod Clear() [ Language = python ]
 {
     import sys
     import iris
-    sys.path.insert(0, "/opt/rushdesk/python")
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import loader
     loader.clear_all(lambda sql, *args: iris.sql.exec(sql, *args))
 }
@@ -45,7 +42,7 @@ ClassMethod LoadPython(directory As %String, only As %String) As %DynamicObject 
 {
     import sys
     import iris
-    sys.path.insert(0, "/opt/rushdesk/python")
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import loader
     tables = set(only.split(",")) if only else None
     counts = loader.load_all(directory, lambda sql, *args: iris.sql.exec(sql, *args), tables)

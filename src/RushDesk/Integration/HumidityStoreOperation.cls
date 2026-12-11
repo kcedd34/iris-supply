@@ -23,7 +23,7 @@ ClassMethod Normalize(source As %String, payload As %String, asOf As %String) As
     import json
     import sys
     import iris
-    sys.path.insert(0, "/opt/rushdesk/python")
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import weather
     rows = weather.parse_open_meteo(payload, asOf, source) if source == "open-meteo" else json.loads(payload)
     return iris.cls("%DynamicArray")._FromJSON(json.dumps(rows))

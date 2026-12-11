@@ -8,8 +8,9 @@ Parameter API = "/api/rushdesk";
 
 Parameter UI = "/rushdesk";
 
-ClassMethod Run(uiDirectory As %String = "/opt/rushdesk/ui") As %Status
+ClassMethod Run(uiDirectory As %String = "") As %Status
 {
+    if uiDirectory="" set uiDirectory=##class(RushDesk.Config).Home()_"/ui"
     new $namespace
     set $namespace="%SYS"
     set st=..EnsureRole()
@@ -40,7 +41,9 @@ ClassMethod EnsureApi() As %Status
     set props("Enabled")=1
     set props("Description")="RushDesk REST API"
     set props("Recurse")=1
-    set props("UseCookies")=2
+    // Stateless: a session per visitor would use one licence unit each for fifteen minutes.
+    set props("UseCookies")=0
+    set props("Timeout")=60
     set props("CookiePath")=name_"/"
     set props("CSPZENEnabled")=1
     if ##class(Security.Applications).Exists(name) quit ##class(Security.Applications).Modify(name,.props)
@@ -58,8 +61,9 @@ ClassMethod EnsureUi(directory As %String) As %Status
     set props("Enabled")=1
     set props("Description")="RushDesk web interface"
     set props("Recurse")=1
+    set props("UseCookies")=0
+    set props("Timeout")=60
     set props("CookiePath")=name_"/"
-    set props("DefaultTimeout")=900
     set props("MatchRoles")=":%DB_%DEFAULT"
     if ##class(Security.Applications).Exists(name) quit ##class(Security.Applications).Modify(name,.props)
     quit ##class(Security.Applications).Create(name,.props)

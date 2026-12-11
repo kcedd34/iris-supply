@@ -27,7 +27,8 @@ Method Fetch(pRequest As RushDesk.Integration.Request, Output pResponse As RushD
 ClassMethod PathFor(lat As %String, lon As %String) As %String [ Language = python ]
 {
     import sys
-    sys.path.insert(0, "/opt/rushdesk/python")
+    import iris
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
     from rushdesk import weather
     return weather.open_meteo_path(float(lat), float(lon))
 }
