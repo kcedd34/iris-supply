@@ -62,4 +62,36 @@ ClassMethod Exists(uid As %String) As %Boolean
     quit +$get(n)>0
 }
 
+/// The value (or the values per member of a dimension) of a SCO Business KPI, as a JSON object.
+/// The SCO implementation writes debugging text to the current device, so the call is made against the null device.
+ClassMethod KpiValue(name As %String, expandDimension As %String = "") As %DynamicObject
+{
+    new %response,%request
+    do ..Context()
+    if expandDimension'="" set %request.Data("expandDimension",1)=expandDimension
+    set home=$io
+    set null="/dev/null"
+    open null:"WNS":0
+    use null
+    set result=""
+    set definition=""
+    try {
+        set result=##class(SC.Core.API.KPI.KpiApiImpl).GetKpiValue(name)
+        set definition=##class(SC.Core.API.KPI.KpiApiImpl).GetKpiDefinition(name)
+    } catch ex {
+        set failure=ex.DisplayString()
+    }
+    use home
+    close null
+    if $get(failure)'="" quit {"kpiName":(name),"error":"unavailable","message":(failure)}
+    if '$isobject(result) quit {"kpiName":(name),"error":"unavailable"}
+    if $isobject(definition) {
+        set result.label=definition.label
+        set result.description=definition.description
+        set result.watchingThreshold=definition.watchingThreshold
+        set result.warningThreshold=definition.warningThreshold
+    }
+    quit result
+}
+
 }

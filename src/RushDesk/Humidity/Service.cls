@@ -47,6 +47,23 @@ ClassMethod ReplayReadings(asOf As %String) As %DynamicArray [ Language = python
     return iris.cls("%DynamicArray")._FromJSON(json.dumps(rows))
 }
 
+/// Pulls the weather again and re-evaluates the damp spells. Goes through the Interoperability production when it
+/// is running, so the run shows up in its message trace; otherwise it falls back to the recorded series.
+ClassMethod Refresh(asOf As %String = "") As %DynamicObject
+{
+    if ##class(Ens.Director).IsProductionRunning() {
+        set status=##class(Ens.Director).CreateBusinessService("RushDesk.WeatherService",.service)
+        if $$$ISOK(status) set status=service.ProcessInput(##class(Ens.StringRequest).%New(asOf),.output)
+        if $$$ISOK(status),$isobject($get(output)) quit {}.%FromJSON(output.StringValue)
+        quit {"error":"refresh_failed","message":($system.Status.GetOneLineErrorText(status))}
+    }
+    set readings=..LoadReplay(asOf)
+    set result=..Evaluate(asOf)
+    set result.source="replay"
+    set result.readings=readings
+    quit result
+}
+
 /// The damp spells that matter at asOf, with their severity and the lots at risk, as JSON.
 ClassMethod Assess(asOf As %String, location As %String) As %String [ Language = python ]
 {

@@ -47,11 +47,13 @@ def suppliers(execute: Callable[..., Iterable], as_of: str, cfg: dict) -> list[d
     now = day_of(as_of)
     recent_from = now - timedelta(days=14)
     stats = {}
-    for sid, name, tier, n, ok, days_late, lead, broken in _rows(
+    names = {r[0]: (r[1], r[2]) for r in _rows(execute, "SELECT uid, name, type FROM SC_Data.Supplier")}
+    for sid, n, ok, days_late, lead, broken in _rows(
             execute,
-            "SELECT SupplierId, SupplierName, SupplierType, COUNT(*), SUM(OnTime), AVG(DaysLate), AVG(LeadTimeDays), "
+            "SELECT SupplierId, COUNT(*), SUM(OnTime), AVG(DaysLate), AVG(LeadTimeDays), "
             "SUM(LateVsCommitment) FROM RushDesk_Data.DeliveryFact WHERE RequestedDate <= ? "
-            "GROUP BY SupplierId, SupplierName, SupplierType", (now - HOROLOG_EPOCH).days):
+            "GROUP BY SupplierId", (now - HOROLOG_EPOCH).days):
+        name, tier = names.get(sid, (sid, ""))
         stats[sid] = {"id": sid, "name": name, "tier": tier, "deliveries": int(n), "onTime": int(ok or 0),
                       "avgDaysLate": round(float(days_late or 0), 2), "avgLeadDays": round(float(lead or 0), 1),
                       "brokenCommitments": int(broken or 0)}
@@ -63,7 +65,6 @@ def suppliers(execute: Callable[..., Iterable], as_of: str, cfg: dict) -> list[d
             recent[sid][1] += int(on_time or 0)
     contacts = {r[0]: {"name": r[1], "role": r[2], "phone": r[3], "email": r[4]}
                 for r in _rows(execute, "SELECT supplierId, contactName, contactRole, phone, email FROM SC_Data.SupplierContact")}
-    names = {r[0]: (r[1], r[2]) for r in _rows(execute, "SELECT uid, name, type FROM SC_Data.Supplier")}
     in_flight = defaultdict(lambda: {"shipments": 0, "projectedLate": 0, "value": 0.0, "worstDays": 0})
     for sid, eta, requested, value in _rows(
             execute,
@@ -138,11 +139,12 @@ def supplier_detail(execute: Callable[..., Iterable], supplier: str, as_of: str,
         weekly[monday][1] += int(on_time or 0)
     series = [{"weekOf": k.isoformat(), "deliveries": v[0], "onTimePct": round(100.0 * v[1] / v[0], 1)}
               for k, v in sorted(weekly.items())]
-    parts = [{"item": r[0], "name": r[1], "lines": int(r[2])} for r in _rows(
+    product_names = {r[0]: r[1] for r in _rows(execute, "SELECT uid, name FROM SC_Data.Product")}
+    parts = [{"item": r[0], "name": product_names.get(r[0], r[0]), "lines": int(r[1])} for r in _rows(
         execute,
-        "SELECT pol.productId, p.name, COUNT(*) FROM SC_Data.PurchaseOrderLine pol "
-        "JOIN SC_Data.PurchaseOrder po ON po.uid = pol.purchaseOrderId JOIN SC_Data.Product p ON p.uid = pol.productId "
-        "WHERE po.supplierId = ? GROUP BY pol.productId, p.name ORDER BY COUNT(*) DESC", supplier)]
+        "SELECT pol.productId, COUNT(*) FROM SC_Data.PurchaseOrderLine pol "
+        "JOIN SC_Data.PurchaseOrder po ON po.uid = pol.purchaseOrderId "
+        "WHERE po.supplierId = ? GROUP BY pol.productId ORDER BY COUNT(*) DESC", supplier)]
     return {**match[0], "latestLate": late, "weekly": series, "supplies": parts}
 
 
@@ -307,13 +309,15 @@ def sales(execute: Callable[..., Iterable], as_of: str) -> dict:
 
 
 def revenue_by_product(execute: Callable[..., Iterable]) -> list[dict]:
+    info = {r[0]: (r[1], r[2]) for r in _rows(execute, "SELECT uid, name, productFamily FROM SC_Data.Product")}
     rows = _rows(
         execute,
-        "SELECT sol.productId, p.name, p.productFamily, so.orderStatus, SUM(sol.value), SUM(sol.quantity) "
+        "SELECT sol.productId, so.orderStatus, SUM(sol.value), SUM(sol.quantity) "
         "FROM SC_Data.SalesOrderLine sol JOIN SC_Data.SalesOrder so ON so.uid = sol.salesOrderId "
-        "JOIN SC_Data.Product p ON p.uid = sol.productId GROUP BY sol.productId, p.name, p.productFamily, so.orderStatus")
+        "GROUP BY sol.productId, so.orderStatus")
     out = {}
-    for product, name, family, status, value, qty in rows:
+    for product, status, value, qty in rows:
+        name, family = info.get(product, (product, None))
         row = out.setdefault(product, {"item": product, "name": name, "family": family, "revenue": 0.0,
                                        "openRevenue": 0.0, "units": 0.0})
         row["revenue"] += float(value or 0)

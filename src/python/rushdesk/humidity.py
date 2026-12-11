@@ -1,6 +1,7 @@
 """Turns stored humidity readings and the lot placements into damp spells with the lots they put at risk."""
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Callable, Iterable
 
 from . import weather
@@ -75,3 +76,33 @@ def describe(episode: dict) -> str:
     verb = "Humidity is high now" if episode["state"] == "active" else f"Humidity will be high from {when}"
     return (f"{verb}: peak {episode['peak']:.0f}% for {episode['hours']} h. "
             f"{episode['highRiskLots']} lot(s) at high risk.")
+
+
+def chart(readings: list[dict], as_of: str, back_hours: int = 72, ahead_hours: int = 120) -> list[dict]:
+    """The hours drawn on the humidity chart: a few days back and the forecast ahead."""
+    now = weather.parse_stamp(as_of)
+    low, high = now - timedelta(hours=back_hours), now + timedelta(hours=ahead_hours)
+    points = []
+    for r in readings:
+        moment = weather.parse_stamp(r["observedAt"])
+        if low <= moment <= high:
+            points.append({"t": r["observedAt"], "rh": r["relativeHumidity"], "temp": r["temperatureC"],
+                           "forecast": moment > now})
+    return points
+
+
+def zone_summary(lots: list[dict], spells: list[dict]) -> list[dict]:
+    """Per warehouse zone: how damp it gets in the worst spell and how many lots are at risk there."""
+    peak = max((s["peak"] for s in spells), default=None)
+    zones: dict[str, dict] = {}
+    for lot in lots:
+        z = zones.setdefault(lot["zoneId"], {"zoneId": lot["zoneId"], "zone": lot["zoneName"], "exposure": lot["exposure"],
+                                             "lots": 0, "units": 0.0, "atRiskLots": 0, "atRiskUnits": 0.0})
+        z["lots"] += 1
+        z["units"] += lot["quantity"]
+        if peak is not None and weather.risk_label(weather.lot_risk(lot["sensitivity"], lot["exposure"], peak)) == "High":
+            z["atRiskLots"] += 1
+            z["atRiskUnits"] += lot["quantity"]
+    for z in zones.values():
+        z["zoneRh"] = None if peak is None else weather.zone_rh(peak, z["exposure"])
+    return sorted(zones.values(), key=lambda z: -z["exposure"])

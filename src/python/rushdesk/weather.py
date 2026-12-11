@@ -182,3 +182,10 @@ def recommendation(lots: list[dict]) -> str:
     items = sorted({l["productName"] for l in high})[:4]
     return (f"Move {', '.join(items)} out of {', '.join(zones)} into the climate cage or the packing line "
             "before the episode starts, and keep the dock doors closed.")
+
+
+def open_meteo_path(latitude: float, longitude: float, past_days: int = 22, forecast_days: int = 16) -> str:
+    """Path and query of the Open-Meteo forecast call that returns the recent past and the days ahead in one answer."""
+    return ("/v1/forecast?latitude={lat}&longitude={lon}&hourly=relative_humidity_2m,temperature_2m,dew_point_2m"
+            "&past_days={past}&forecast_days={ahead}&timezone=America%2FNew_York"
+            ).format(lat=latitude, lon=longitude, past=past_days, ahead=forecast_days)

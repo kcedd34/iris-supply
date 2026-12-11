@@ -4,19 +4,19 @@ Class RushDesk.Data.DeliveryFact Extends %Persistent
 
 Parameter SQLTABLENAME = "DeliveryFact";
 
-Property ShipmentId As %String(MAXLEN = 60) [ Required ];
+Property ShipmentId As %String(COLLATION = "EXACT", MAXLEN = 60) [ Required ];
 
-Property PurchaseOrderId As %String(MAXLEN = 60);
+Property PurchaseOrderId As %String(COLLATION = "EXACT", MAXLEN = 60);
 
-Property SupplierId As %String(MAXLEN = 30);
+Property SupplierId As %String(COLLATION = "EXACT", MAXLEN = 30);
 
-Property SupplierName As %String(MAXLEN = 100);
+Property SupplierName As %String(COLLATION = "EXACT", MAXLEN = 100);
 
-Property SupplierType As %String(MAXLEN = 30);
+Property SupplierType As %String(COLLATION = "EXACT", MAXLEN = 30);
 
-Property CarrierName As %String(MAXLEN = 60);
+Property CarrierName As %String(COLLATION = "EXACT", MAXLEN = 60);
 
-Property TransportMode As %String(MAXLEN = 30);
+Property TransportMode As %String(COLLATION = "EXACT", MAXLEN = 30);
 
 Property PlacedDate As %Date;
 
@@ -43,9 +43,9 @@ Property PromisedLeadDays As %Integer;
 
 Property OrderValue As %Numeric(SCALE = 2);
 
-Property Outcome As %String(MAXLEN = 20);
+Property Outcome As %String(COLLATION = "EXACT", MAXLEN = 20);
 
-Property RequestedMonth As %String(MAXLEN = 10);
+Property RequestedMonth As %String(COLLATION = "EXACT", MAXLEN = 10);
 
 Index ShipmentIdx On ShipmentId [ IdKey, Unique ];
 
