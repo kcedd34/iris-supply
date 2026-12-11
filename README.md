@@ -70,7 +70,7 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Business Intelligence Visualization | 3 | Claimed | `bi/`: Apache Superset reads the SCO tables. Pick a supplier in the filter of the *Supplier call list* dashboard to see its late deliveries and who to call. `docker compose -f bi/docker-compose.yml up -d --build`, then <http://localhost:8088> (admin / admin) |
 | Embedded Python | 3 | Claimed | Loader, delivery lead times, weather episodes, lot selection and the brief are Python running inside IRIS: `src/python/rushdesk/` |
 | Docker Container Usage | 2 | Claimed | `Dockerfile`, `docker-compose.yml`; commands above |
-| IPM Package Deployment | 2 | {{IPM_STATUS}} | `module.xml`. `zpm "install rushdesk"`, then check `curl localhost:52773/api/rushdesk/v1/health` |
+| IPM Package Deployment | 2 | Package ready, publish pending | `module.xml`. `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. After publishing: `zpm "install rushdesk"`, then `curl localhost:52773/api/rushdesk/v1/health` |
 | Online Demo | 2 | Claimed | http://109.123.244.170/, no credentials needed |
 | Implement an InterSystems Community Idea | 4 | {{IDEA_STATUS}} | |
 | Find a Bug in Supply Chain Orchestrator | up to 3 | {{BUG_STATUS}} | |
