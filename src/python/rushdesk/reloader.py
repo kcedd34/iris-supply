@@ -9,7 +9,7 @@ import importlib
 import os
 import sys
 
-ORDER = ["weather", "lots", "humidity", "delivery", "brief", "loader", "runtime"]
+ORDER = ["tls", "weather", "lots", "humidity", "delivery", "brief", "loader", "runtime"]
 _seen: dict[str, float] = {}
 
 
