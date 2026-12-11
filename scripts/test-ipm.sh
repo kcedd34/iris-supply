@@ -22,6 +22,7 @@ halt
 OS
 docker exec -u root "$NAME" sh -c 'mkdir -p /tmp/module && cp -r /repo/. /tmp/module/ && chown -R irisowner:irisowner /tmp/module'
 docker exec -i "$NAME" iris session IRIS -U SC <<'OS'
+zpm "enable -map -globally"
 zpm "load /tmp/module/ -v"
 halt
 OS
