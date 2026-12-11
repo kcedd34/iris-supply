@@ -21,6 +21,7 @@ ClassMethod Run(withData As %Boolean = 1) As %Status
     if withData do ..Step("humidity issues",##class(RushDesk.Humidity.Service).Evaluate().%ToJSON())
     do ..Step("web applications",##class(RushDesk.Install.WebApp).Run())
     do ..Step("privileges",##class(RushDesk.Install.Privileges).Run())
+    do ..Step("accounts",##class(RushDesk.Install.Security).Relax())
     quit $$$OK
 }
 
@@ -29,7 +30,12 @@ ClassMethod BuildNativeCubes() As %String
 {
     set built=""
     for cube="SupplyShipmentCube","ProductInventoryCube","SalesOrderCube","SalesOrderLineCube","SalesShipmentCube" {
-        set st=##class(%DeepSee.Utils).%BuildCube(cube,0,0)
+        // SCO synchronises its own cubes in the background, which can hold a cube's lock for a moment.
+        for try=1:1:5 {
+            set st=##class(%DeepSee.Utils).%BuildCube(cube,0,0)
+            if $$$ISOK(st) quit
+            hang 3
+        }
         set built=built_cube_"="_$select($$$ISOK(st):"ok",1:"locked")_" "
     }
     quit built

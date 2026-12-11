@@ -10,19 +10,25 @@ ClassMethod Ingest(readings As %DynamicArray, location As %String) As %Integer [
     import json
     import iris
     rows = json.loads(readings._ToJSON())
+    columns = ["relativeHumidity", "temperatureC", "dewPointC", "isForecast", "readingSource"]
     count = 0
     for r in rows:
         uid = location + "|" + r["observedAt"]
+        values = {"relativeHumidity": r["relativeHumidity"], "temperatureC": r.get("temperatureC"),
+                  "dewPointC": r.get("dewPointC"), "isForecast": int(r.get("isForecast") or 0),
+                  "readingSource": r.get("source")}
+        present = [c for c in columns if values[c] is not None]
         existing = list(iris.sql.exec("SELECT COUNT(*) FROM SC_Data.WarehouseHumidity WHERE uid = ?", uid))[0][0]
-        values = (location, r["observedAt"], r["relativeHumidity"], r.get("temperatureC"), r.get("dewPointC"),
-                  int(r.get("isForecast") or 0), r.get("source"))
         if existing:
-            iris.sql.exec("UPDATE SC_Data.WarehouseHumidity SET locationId=?, observedAt=?, relativeHumidity=?, "
-                          "temperatureC=?, dewPointC=?, isForecast=?, readingSource=? WHERE uid=?", *values, uid)
+            # A missing value is written as NULL in the statement itself: a Python None cannot be bound.
+            sets = ", ".join([f"{c}=?" for c in present] + [f"{c}=NULL" for c in columns if c not in present])
+            iris.sql.exec(f"UPDATE SC_Data.WarehouseHumidity SET locationId=?, observedAt=?, {sets} WHERE uid=?",
+                          location, r["observedAt"], *[values[c] for c in present], uid)
         else:
-            iris.sql.exec("INSERT INTO SC_Data.WarehouseHumidity (locationId, observedAt, relativeHumidity, "
-                          "temperatureC, dewPointC, isForecast, readingSource, uid) VALUES (?,?,?,?,?,?,?,?)",
-                          *values, uid)
+            names = ", ".join(["locationId", "observedAt", *present, "uid"])
+            marks = ", ".join("?" for _ in range(len(present) + 3))
+            iris.sql.exec(f"INSERT INTO SC_Data.WarehouseHumidity ({names}) VALUES ({marks})",
+                          location, r["observedAt"], *[values[c] for c in present], uid)
         count += 1
     return count
 }

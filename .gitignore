@@ -20,6 +20,8 @@
 !/data/
 !/scripts/
 !/deploy/
+!/docker/
+!/.dockerignore
 !/bi/
 !/docs-assets/
 
@@ -47,3 +49,4 @@ CLAUDE.md
 **/CLAUDE.md
 PRD*.md
 prd*.md
+deploy/webgateway/durable/

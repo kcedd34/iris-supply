@@ -3,7 +3,7 @@
 # Usage: scripts/dev-sync.sh [container]   (default: the SCO container started by sco-community-setup-example)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-C=${1:-${RUSHDESK_CONTAINER:-sco-community-setup-example-sco-1}}
+C=${1:-${RUSHDESK_CONTAINER:-rushdesk-sco-1}}
 docker exec -u root "$C" mkdir -p /opt/rushdesk
 docker exec -u root "$C" chown -R irisowner:irisowner /opt/rushdesk
 for d in src data; do docker exec "$C" rm -rf "/opt/rushdesk/$d"; done

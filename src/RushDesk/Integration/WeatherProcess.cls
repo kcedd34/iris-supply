@@ -18,7 +18,7 @@ Method OnRequest(pRequest As RushDesk.Integration.Request, Output pResponse As E
         set used="open-meteo"
         if $$$ISERR(status) {
             if mode="live" quit status
-            $$$LOGWARNING("Live weather failed ("_$system.Status.GetOneLineErrorText(status)_"); using the recorded series.")
+            $$$LOGWARNING("Live weather failed ("_$system.Status.GetErrorText(status)_"); using the recorded series.")
             set status=$$$OK
             set used=""
         }

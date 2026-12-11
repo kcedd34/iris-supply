@@ -48,6 +48,7 @@ export function Combobox({ label, options, value, onChange, placeholder = "Searc
         placeholder={placeholder}
         value={open ? query : current ? `${current.label}` : ""}
         onFocus={() => { setOpen(true); setQuery(""); setIndex(0); }}
+        onClick={() => setOpen(true)}
         onChange={(e) => { setQuery(e.target.value); setIndex(0); setOpen(true); }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setIndex((i) => Math.min(shown.length - 1, i + 1)); }

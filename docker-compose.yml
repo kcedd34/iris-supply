@@ -1,0 +1,48 @@
+# RushDesk on InterSystems Supply Chain Orchestrator.
+#   docker compose up -d --build        open http://localhost:8080
+#   RUSHDESK_PORT=8090 docker compose up -d --build     when 8080 is taken
+name: rushdesk
+services:
+  sco:
+    build:
+      context: .
+      args:
+        SCO_IMAGE: ${SCO_IMAGE:-containers.intersystems.com/intersystems/supplychainorchestrator-community:2026.1-1.7.3}
+    image: rushdesk:local
+    hostname: sco
+    environment:
+      SCO_ADMIN_PASSWORD: ${SCO_ADMIN_PASSWORD:-}
+    volumes:
+      - sco-data:/external
+    restart: unless-stopped
+
+  webgateway:
+    image: containers.intersystems.com/intersystems/webgateway:2026.1
+    init: true
+    hostname: webgateway
+    depends_on:
+      sco:
+        condition: service_healthy
+    environment:
+      ISC_DATA_DIRECTORY: /webgateway-shared/durable
+      ISC_CSP_CONF_FILE: /webgateway-shared/CSP.conf
+      ISC_CSP_INI_FILE: /webgateway-shared/CSP.ini
+    volumes:
+      - ./deploy/webgateway:/webgateway-shared
+    ports:
+      # The SCO Management Portal and APIs, on this machine only.
+      - "127.0.0.1:${SCO_PORT:-52773}:80"
+    restart: unless-stopped
+
+  web:
+    image: nginx:1.27-alpine
+    depends_on:
+      - webgateway
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${RUSHDESK_BIND:-127.0.0.1}:${RUSHDESK_PORT:-8080}:80"
+    restart: unless-stopped
+
+volumes:
+  sco-data:
