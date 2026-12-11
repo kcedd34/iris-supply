@@ -1,0 +1,7 @@
+ID,Name,Exposure,Note
+ZONE-DOCK,Dock doors,0.85,Roll-up doors open all day during the rush
+ZONE-RECV,Receiving staging,0.65,Pallets wait here before put-away
+ZONE-A,Aisle A,0.35,Rack aisle next to the dock wall
+ZONE-B,Aisle B,0.3,"Rack aisle, interior"
+ZONE-PACK,Packing line,0.25,"Basket assembly, heated"
+ZONE-CAGE,Climate cage,0.05,"Sealed, dehumidified"

@@ -1,0 +1,49 @@
+# Everything is ignored by default. Only what is allowed below is tracked.
+/*
+
+# allowed: README, license and build
+!/.gitignore
+!/README.md
+!/REPRODUCE.md
+!/LICENSE
+!/Dockerfile
+!/docker-compose.yml
+!/module.xml
+!/.env.example
+!/.editorconfig
+!/.gitattributes
+
+# allowed: application, tests, data, tooling and the media the README shows
+!/src/
+!/tests/
+!/frontend/
+!/data/
+!/scripts/
+!/deploy/
+!/bi/
+!/docs-assets/
+
+# ignored even inside the allowed folders
+**/node_modules/
+**/build/
+**/dist/
+**/target/
+**/test-results/
+**/playwright-report/
+.env
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Never part of the application. Redundant with the allowlist, on purpose.
+docs/
+.local/
+.claude/
+.agents/
+specs/
+.specify/
+CLAUDE.md
+**/CLAUDE.md
+PRD*.md
+prd*.md

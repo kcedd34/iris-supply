@@ -1,0 +1,7 @@
+ID,SupplierId,ContactName,Role,Phone,Email
+CNT-SUP-0001,SUP-0001,Nora Winter,Account manager,717-555-0141,nora.winter@northpole.example
+CNT-SUP-0002,SUP-0002,Marcus Doughty,Dispatch lead,717-555-0142,dispatch@goldenoven.example
+CNT-SUP-0003,SUP-0003,Elena Ridge,Customer success,717-555-0143,elena@cocoaridge.example
+CNT-SUP-0004,SUP-0004,Sam Holloway,Logistics,717-555-0144,logistics@harvesthollow.example
+CNT-SUP-0005,SUP-0005,Priya Prairie,Operations manager,717-555-0145,ops@prairiecrunch.example
+CNT-SUP-0006,SUP-0006,Tom Ribbon,Sales desk,717-555-0146,orders@ribbonbox.example
