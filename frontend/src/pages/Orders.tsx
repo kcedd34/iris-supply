@@ -49,7 +49,7 @@ export function OrdersPage() {
         </Card>
         <Card>
           <CardHead title="Late orders" note={`Oldest promise first, ${count(o.lateOrderCount)} in total`} />
-          <div className="card-body table-wrap" style={{ maxHeight: 460, overflow: "auto" }}>
+          <div className="card-body table-wrap" style={{ maxHeight: 460, overflow: "auto" }} tabIndex={0} role="region" aria-label="Late orders, scrollable">
             <table className="table">
               <thead><tr><th>Order</th><th>Customer</th><th>Requested</th><th>Committed</th><th className="num">Days late</th><th className="num">Value</th></tr></thead>
               <tbody>

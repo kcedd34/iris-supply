@@ -77,7 +77,7 @@ export function HumidityPage() {
       {refresh.isError && <ErrorBox error={refresh.error} />}
       {result && !result.error && (
         <Callout tone="ok">
-          <span role="status">
+          <span>
             Read {count(result.readings)} hourly readings from {result.source === "open-meteo" ? "Open-Meteo" : "the recorded series"}.
             Issues: {result.created} new, {result.updated} refreshed, {result.closed} closed.
           </span>
@@ -97,7 +97,7 @@ export function HumidityPage() {
           <HumidityChart series={data.series} high={data.limits.high} critical={data.limits.critical} asOf={data.asOf} spells={data.spells} />
           <details className="small" style={{ marginTop: 10 }}>
             <summary>View the readings as a table</summary>
-            <div className="table-wrap" style={{ maxHeight: 260, overflow: "auto" }}>
+            <div className="table-wrap" style={{ maxHeight: 260, overflow: "auto" }} tabIndex={0} role="region" aria-label="Hourly readings, scrollable">
               <table className="table">
                 <thead><tr><th>Hour</th><th className="num">Humidity</th><th className="num">Temp °C</th><th>Kind</th></tr></thead>
                 <tbody>
