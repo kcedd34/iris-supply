@@ -8,7 +8,7 @@ from typing import Callable, Iterable
 from . import lots as lots_mod
 
 HOROLOG_EPOCH = date(1840, 12, 31)
-OPEN_ORDER = ("Open", "PartialShip")
+OPEN_ORDER = ("open", "partialship")  # compared in lower case: IRIS returns grouped text in upper case
 
 
 def day_of(value) -> date | None:
@@ -31,6 +31,10 @@ def _rows(execute, sql, *params):
     return list(execute(sql, *params))
 
 
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
 def _status(on_time_pct: float | None, watch: float, warning: float) -> str:
     if on_time_pct is None:
         return "unknown"
@@ -51,15 +55,15 @@ def suppliers(execute: Callable[..., Iterable], as_of: str, cfg: dict) -> list[d
     for sid, n, ok, days_late, lead, broken in _rows(
             execute,
             "SELECT SupplierId, COUNT(*), SUM(OnTime), AVG(DaysLate), AVG(LeadTimeDays), "
-            "SUM(LateVsCommitment) FROM RushDesk_Data.DeliveryFact WHERE RequestedDate <= ? "
+            "SUM(LateVsCommitment) FROM RushDesk_Data.DeliveryFact WHERE DeliveredDate <= ? "
             "GROUP BY SupplierId", (now - HOROLOG_EPOCH).days):
         name, tier = names.get(sid, (sid, ""))
         stats[sid] = {"id": sid, "name": name, "tier": tier, "deliveries": int(n), "onTime": int(ok or 0),
                       "avgDaysLate": round(float(days_late or 0), 2), "avgLeadDays": round(float(lead or 0), 1),
                       "brokenCommitments": int(broken or 0)}
     recent = defaultdict(lambda: [0, 0])
-    for sid, requested, on_time in _rows(execute, "SELECT SupplierId, RequestedDate, OnTime FROM RushDesk_Data.DeliveryFact"):
-        d = day_of(requested)
+    for sid, delivered, on_time in _rows(execute, "SELECT SupplierId, DeliveredDate, OnTime FROM RushDesk_Data.DeliveryFact"):
+        d = day_of(delivered)
         if d and recent_from < d <= now:
             recent[sid][0] += 1
             recent[sid][1] += int(on_time or 0)
@@ -125,14 +129,14 @@ def supplier_detail(execute: Callable[..., Iterable], supplier: str, as_of: str,
     for ship, order, requested, delivered, days_late, value, committed in _rows(
             execute,
             "SELECT ShipmentId, PurchaseOrderId, RequestedDate, DeliveredDate, DaysLate, OrderValue, LateVsCommitment "
-            "FROM RushDesk_Data.DeliveryFact WHERE SupplierId = ? AND OnTime = 0 AND RequestedDate <= ? "
+            "FROM RushDesk_Data.DeliveryFact WHERE SupplierId = ? AND OnTime = 0 AND DeliveredDate <= ? "
             "ORDER BY DeliveredDate DESC, ShipmentId LIMIT 25", supplier, now):
         late.append({"shipmentId": ship, "purchaseOrderId": order, "requested": day_of(requested).isoformat(),
                      "delivered": day_of(delivered).isoformat(), "daysLate": int(days_late),
                      "orderValue": float(value or 0), "missedCommitment": bool(committed)})
     weekly = defaultdict(lambda: [0, 0])
     for requested, on_time in _rows(execute, "SELECT RequestedDate, OnTime FROM RushDesk_Data.DeliveryFact "
-                                              "WHERE SupplierId = ? AND RequestedDate <= ?", supplier, now):
+                                              "WHERE SupplierId = ? AND DeliveredDate <= ?", supplier, now):
         d = day_of(requested)
         monday = d - timedelta(days=d.weekday())
         weekly[monday][0] += 1
@@ -170,8 +174,9 @@ def pack_readiness(execute: Callable[..., Iterable], as_of: str, cfg: dict, hori
                                             "WHERE isAlternate IS NULL OR isAlternate = 0"):
         boms[basket].append((part, float(qty)))
     shipped = defaultdict(float)
+    # Grouped text comes back in upper case from IRIS, so keys are compared in lower case.
     for line, qty in _rows(execute, "SELECT salesOrderLineId, SUM(quantityShipped) FROM SC_Data.SalesShipmentLine GROUP BY salesOrderLineId"):
-        shipped[line] = float(qty or 0)
+        shipped[line.lower()] = float(qty or 0)
     demand = defaultdict(lambda: {"overdue": 0.0, "next": 0.0, "later": 0.0})
     price = defaultdict(lambda: [0.0, 0.0])
     for uid, basket, qty, value, ship_by, status in _rows(
@@ -181,9 +186,9 @@ def pack_readiness(execute: Callable[..., Iterable], as_of: str, cfg: dict, hori
         q = float(qty or 0)
         price[basket][0] += float(value or 0)
         price[basket][1] += q
-        if status not in OPEN_ORDER:
+        if status.lower() not in OPEN_ORDER:
             continue
-        remaining = max(0.0, q - shipped.get(uid, 0.0))
+        remaining = max(0.0, q - shipped.get(uid.lower(), 0.0))
         d = day_of(ship_by)
         bucket = "overdue" if d and d < now else "next" if d and d <= limit else "later"
         demand[basket][bucket] += remaining
@@ -269,8 +274,9 @@ def sales(execute: Callable[..., Iterable], as_of: str) -> dict:
             "SELECT ssl.salesOrderId, MAX(s.actualTimeOfArrival) FROM SC_Data.SalesShipmentLine ssl "
             "JOIN SC_Data.SalesShipment s ON s.uid = ssl.salesShipmentId WHERE s.actualTimeOfArrival IS NOT NULL "
             "GROUP BY ssl.salesOrderId"):
-        delivered_at[order] = day_of(last)
-    counts = {"open": 0, "promisedLate": 0, "overdue": 0, "deliveredLate": 0, "deliveredLateRecent": 0,
+        delivered_at[order.lower()] = day_of(last)
+    customers = {r[0]: r[1] for r in _rows(execute, "SELECT uid, name FROM SC_Data.Customer")}
+    counts = {"open": 0, "promisedLate": 0, "lateOverWeek": 0, "overdue": 0, "deliveredLate": 0, "deliveredLateRecent": 0,
               "delivered": 0, "openValue": 0.0, "promisedLateValue": 0.0}
     late_orders = []
     for uid, customer, status, requested, committed, value in _rows(
@@ -279,8 +285,9 @@ def sales(execute: Callable[..., Iterable], as_of: str) -> dict:
             "FROM SC_Data.SalesOrder"):
         req, com = day_of(requested), day_of(committed)
         val = float(value or 0)
-        if status in OPEN_ORDER or status == "FullShip":
-            if status in OPEN_ORDER:
+        state = status.lower()
+        if state in OPEN_ORDER or state == "fullship":
+            if state in OPEN_ORDER:
                 counts["open"] += 1
                 counts["openValue"] += val
             overdue = req is not None and req < now
@@ -289,12 +296,14 @@ def sales(execute: Callable[..., Iterable], as_of: str) -> dict:
                 counts["overdue"] += 1
             if promised or overdue:
                 counts["promisedLate"] += 1
+                if ((com - req).days if promised else (now - req).days) >= 7:
+                    counts["lateOverWeek"] += 1
                 counts["promisedLateValue"] += val
-                late_orders.append({"order": uid, "customer": customer, "status": status, "requested": req.isoformat() if req else None,
+                late_orders.append({"order": uid, "customer": customers.get(customer, customer), "status": status, "requested": req.isoformat() if req else None,
                                     "committed": com.isoformat() if com else None,
                                     "daysLate": (com - req).days if promised else (now - req).days, "value": val,
                                     "reason": "overdue" if overdue else "committed after requested date"})
-        arrived = delivered_at.get(uid)
+        arrived = delivered_at.get(uid.lower())
         if arrived and req:
             counts["delivered"] += 1
             if arrived > req:
@@ -322,7 +331,7 @@ def revenue_by_product(execute: Callable[..., Iterable]) -> list[dict]:
                                        "openRevenue": 0.0, "units": 0.0})
         row["revenue"] += float(value or 0)
         row["units"] += float(qty or 0)
-        if status in OPEN_ORDER:
+        if status.lower() in OPEN_ORDER:
             row["openRevenue"] += float(value or 0)
     result = sorted(out.values(), key=lambda r: -r["revenue"])
     for r in result:
@@ -358,9 +367,9 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
                 "id": f"call-{s['id']}", "kind": "call-supplier", "priority": 1 if s["status"] == "poor" else 2,
                 "title": f"Call {s['name']}",
                 "detail": f"{s['onTimePct']:.0f}% on time over {s['deliveries']} deliveries. "
-                          f"{flight['shipments']} shipment(s) on the road, {flight['projectedLate']} projected late"
-                          + (f" by up to {flight['worstDays']} day(s)." if flight["worstDays"] else ".")
-                          + f" {s['notShipped']['orders']} order(s) not shipped yet.",
+                          f"{_plural(flight['shipments'], 'shipment')} on the road, {flight['projectedLate']} projected late"
+                          + (f" (up to {_plural(flight['worstDays'], 'day')})." if flight["worstDays"] else ".")
+                          + f" {_plural(s['notShipped']['orders'], 'order')} not shipped yet.",
                 "who": s["contact"], "route": f"/suppliers/{s['id']}"})
     by_id = {s["id"]: s for s in supplier_rows}
     parts = {p["item"]: p for p in readiness["parts"]}
@@ -381,7 +390,11 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
                       f"{part.get('demand', 0):.0f} needed in {readiness['horizonDays']} days. "
                       f"${b['revenueAtRisk']:,.0f} of orders depend on it." + waiting,
             "who": source["contact"] if source else None, "route": f"/lots?item={b['limitingPart']}"})
-    for spell in humidity:
+    spells = [x for x in humidity if x["state"] == "active"][:1]
+    upcoming = [x for x in humidity if x["state"] == "upcoming"]
+    if upcoming:
+        spells.append(max(upcoming, key=lambda x: (x["peak"], x["hours"])))
+    for spell in spells:
         todo.append({
             "id": f"humidity-{spell['uid']}", "kind": "humidity", "priority": 1 if spell["severity"] == 1 else 2,
             "title": ("Damp air now" if spell["state"] == "active" else f"Damp air in {spell['startsInHours']} h")
@@ -397,7 +410,7 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
         todo.append({
             "id": "late-orders", "kind": "late-orders", "priority": 3,
             "title": f"{sales_info['promisedLate']} store orders are promised after the requested date",
-            "detail": f"${sales_info['promisedLateValue']:,.0f} of orders. Start with the oldest.",
+            "detail": f"${sales_info['promisedLateValue']:,.0f} of orders, {sales_info['lateOverWeek']} of them a week or more late. Start with the oldest.",
             "who": None, "route": "/orders"})
     todo.sort(key=lambda t: (t["priority"], t["id"]))
     return todo

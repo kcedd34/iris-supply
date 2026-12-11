@@ -8,7 +8,8 @@ ClassMethod Call(name As %String, params As %String = "{}", asOf As %String = ""
     import sys
     import iris
     sys.path.insert(0, "/opt/rushdesk/python")
-    from rushdesk import runtime
+    from rushdesk import reloader, runtime
+    reloader.refresh()
     return runtime.call(name, params, str(iris.cls("RushDesk.Config").AsOf(asOf)))
 }
 

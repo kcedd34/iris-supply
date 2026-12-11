@@ -176,7 +176,645 @@ ClassMethod Fail(status As %Integer, code As %String, message As %String) As %St
 /// OpenAPI 3 description of the API.
 XData Spec [ MimeType = application/json ]
 {
-{"openapi":"3.0.3","info":{"title":"RushDesk API","version":"1.0.0"},"paths":{}}
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "RushDesk API",
+  "version": "1.0.0",
+  "description": "Decisions for the Monday morning at CrunchCo's warehouse, on top of InterSystems Supply Chain Orchestrator. Every route is read-only except POST /v1/humidity/refresh. Times are the warehouse's local time. Paths below are relative to /api/rushdesk."
+ },
+ "servers": [
+  {
+   "url": "/api/rushdesk"
+  }
+ ],
+ "paths": {
+  "/v1/items/{id}/next-lot": {
+   "get": {
+    "summary": "The in-stock lot that expires next",
+    "description": "Returns the lot to pick next for an item: the in-stock lot with the earliest expiration date, skipping expired lots, empty lots and lots that expire within `minDays` days (default 21). Lots that expire on the boundary day are shippable. Alternatives are the next lots in line. When nothing qualifies the answer is 404 with the reason and counts of what was skipped.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "example": "PART003"
+      },
+      "description": "Item id, for example PART003 (Butter Sugar Cookies)"
+     },
+     {
+      "name": "minDays",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 21
+      },
+      "description": "Days of shelf life a lot must still have to be shippable."
+     },
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     },
+     {
+      "name": "risk",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "true",
+        "false"
+       ],
+       "default": "true"
+      },
+      "description": "Add the humidity risk of each lot's zone."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "A lot to pick",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "item": {
+           "type": "object"
+          },
+          "asOf": {
+           "type": "string"
+          },
+          "minShelfDays": {
+           "type": "integer"
+          },
+          "shippableFrom": {
+           "type": "string"
+          },
+          "lotsInStock": {
+           "type": "integer"
+          },
+          "skipped": {
+           "type": "object",
+           "properties": {
+            "expired": {
+             "type": "integer"
+            },
+            "tooSoon": {
+             "type": "integer"
+            },
+            "empty": {
+             "type": "integer"
+            }
+           }
+          },
+          "lot": {
+           "type": "object",
+           "properties": {
+            "lotId": {
+             "type": "string"
+            },
+            "lotLabel": {
+             "type": "string",
+             "example": "LOT-111F92EF"
+            },
+            "quantity": {
+             "type": "number"
+            },
+            "available": {
+             "type": "number"
+            },
+            "expires": {
+             "type": "string",
+             "example": "2027-01-11 14:26:00"
+            },
+            "daysLeft": {
+             "type": "number",
+             "example": 31.2
+            },
+            "state": {
+             "type": "string",
+             "enum": [
+              "eligible",
+              "too-soon",
+              "expired",
+              "empty"
+             ]
+            },
+            "zone": {
+             "type": "string"
+            },
+            "bay": {
+             "type": "string"
+            },
+            "humidityRisk": {
+             "type": "string",
+             "enum": [
+              "Low",
+              "Medium",
+              "High"
+             ]
+            }
+           }
+          },
+          "alternatives": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "lotId": {
+              "type": "string"
+             },
+             "lotLabel": {
+              "type": "string",
+              "example": "LOT-111F92EF"
+             },
+             "quantity": {
+              "type": "number"
+             },
+             "available": {
+              "type": "number"
+             },
+             "expires": {
+              "type": "string",
+              "example": "2027-01-11 14:26:00"
+             },
+             "daysLeft": {
+              "type": "number",
+              "example": 31.2
+             },
+             "state": {
+              "type": "string",
+              "enum": [
+               "eligible",
+               "too-soon",
+               "expired",
+               "empty"
+              ]
+             },
+             "zone": {
+              "type": "string"
+             },
+             "bay": {
+              "type": "string"
+             },
+             "humidityRisk": {
+              "type": "string",
+              "enum": [
+               "Low",
+               "Medium",
+               "High"
+              ]
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "`item_not_found` or `no_eligible_lot`"
+     }
+    }
+   }
+  },
+  "/v1/items/{id}/lots": {
+   "get": {
+    "summary": "Every lot of an item with its verdict, in pick order",
+    "description": "",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "minDays",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 21
+      },
+      "description": "Days of shelf life a lot must still have to be shippable."
+     },
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/items": {
+   "get": {
+    "summary": "Items that have stock",
+    "description": "",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Filter by id, name or family"
+     },
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/lots/expiring": {
+   "get": {
+    "summary": "Expired stock and stock that expires soon, with the share of inventory at risk",
+    "description": "",
+    "parameters": [
+     {
+      "name": "withinDays",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 21
+      }
+     },
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/baskets/{id}/pick": {
+   "get": {
+    "summary": "Lots to pull to pack a number of baskets, following the bill of materials",
+    "description": "",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "example": "PROD002"
+      }
+     },
+     {
+      "name": "qty",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 1
+      }
+     },
+     {
+      "name": "minDays",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 21
+      },
+      "description": "Days of shelf life a lot must still have to be shippable."
+     },
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/brief": {
+   "get": {
+    "summary": "Everything the Monday brief shows, in one answer",
+    "description": "Suppliers, pack readiness, expiring stock, sales orders, revenue, humidity spells, open issues and the ranked to-do list.",
+    "parameters": [
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/suppliers": {
+   "get": {
+    "summary": "On-time delivery by supplier, with shipments on the road",
+    "description": "",
+    "parameters": [
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/suppliers/{id}": {
+   "get": {
+    "summary": "One supplier: late deliveries, weekly trend, what it supplies, who to call",
+    "description": "",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "example": "SUP-0005"
+      }
+     },
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/orders": {
+   "get": {
+    "summary": "Late sales orders and delivery performance",
+    "description": "",
+    "parameters": [
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/revenue": {
+   "get": {
+    "summary": "Revenue by product, booked and still open",
+    "description": "",
+    "parameters": [
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/humidity": {
+   "get": {
+    "summary": "Hourly humidity, damp spells and exposure by warehouse zone",
+    "description": "",
+    "parameters": [
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/issues": {
+   "get": {
+    "summary": "Open SCO issues, humidity alerts included",
+    "description": "",
+    "parameters": [
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "400": {
+      "description": "Bad parameter"
+     },
+     "404": {
+      "description": "Unknown id or nothing to return"
+     }
+    }
+   }
+  },
+  "/v1/kpis": {
+   "get": {
+    "summary": "Values of the SCO Business KPIs",
+    "responses": {
+     "200": {
+      "description": "KPI values as SCO returns them"
+     }
+    }
+   }
+  },
+  "/v1/humidity/refresh": {
+   "post": {
+    "summary": "Pull the weather again and raise the humidity issues",
+    "description": "Runs the weather service of the Interoperability production. Uses Open-Meteo, and falls back to the recorded series when the network is not available.",
+    "parameters": [
+     {
+      "name": "asOf",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "example": "2026-12-11 09:00:00"
+      },
+      "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "What was stored and which issues were created, updated or closed"
+     }
+    }
+   }
+  },
+  "/v1/meta": {
+   "get": {
+    "summary": "Settings, as-of presets and thresholds",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/v1/health": {
+   "get": {
+    "summary": "Liveness",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  }
+ }
+}
 }
 
 }

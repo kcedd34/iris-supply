@@ -1,0 +1,88 @@
+:root {
+  --bg: #f6f3ec;
+  --surface: #ffffff;
+  --surface-2: #fbf9f4;
+  --ink: #17261f;
+  --ink-2: #4a5b52;
+  --ink-3: #6b7a72;
+  --line: #e2dccd;
+  --line-strong: #cfc7b3;
+  --primary: #14543f;
+  --primary-ink: #ffffff;
+  --primary-soft: #e3efe8;
+  --accent: #b3263e;
+  --accent-soft: #fbe6ea;
+  --warn: #8a5a00;
+  --warn-soft: #fbf0d4;
+  --ok: #26703f;
+  --ok-soft: #e1f1e6;
+  --info: #24587f;
+  --info-soft: #e1edf6;
+  --focus: #1b6fd1;
+  --shadow: 0 1px 2px rgb(23 38 31 / 0.06), 0 4px 14px rgb(23 38 31 / 0.05);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --chart-observed: #14543f;
+  --chart-forecast: #b3263e;
+  --chart-band: rgb(179 38 62 / 0.1);
+  --gutter: 16px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0f1914;
+  --surface: #16231c;
+  --surface-2: #1a2a22;
+  --ink: #eaf1ec;
+  --ink-2: #b9c8bf;
+  --ink-3: #93a59a;
+  --line: #2a3d33;
+  --line-strong: #3a5244;
+  --primary: #6fcf9f;
+  --primary-ink: #0b1a13;
+  --primary-soft: #1d3a2c;
+  --accent: #ff7d92;
+  --accent-soft: #3e1f27;
+  --warn: #f0c36a;
+  --warn-soft: #3a2f13;
+  --ok: #7fd49a;
+  --ok-soft: #1c3a27;
+  --info: #8cc3ee;
+  --info-soft: #1b3144;
+  --focus: #7db4ff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 14px rgb(0 0 0 / 0.3);
+  --chart-observed: #6fcf9f;
+  --chart-forecast: #ff7d92;
+  --chart-band: rgb(255 125 146 / 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1914;
+    --surface: #16231c;
+    --surface-2: #1a2a22;
+    --ink: #eaf1ec;
+    --ink-2: #b9c8bf;
+    --ink-3: #93a59a;
+    --line: #2a3d33;
+    --line-strong: #3a5244;
+    --primary: #6fcf9f;
+    --primary-ink: #0b1a13;
+    --primary-soft: #1d3a2c;
+    --accent: #ff7d92;
+    --accent-soft: #3e1f27;
+    --warn: #f0c36a;
+    --warn-soft: #3a2f13;
+    --ok: #7fd49a;
+    --ok-soft: #1c3a27;
+    --info: #8cc3ee;
+    --info-soft: #1b3144;
+    --focus: #7db4ff;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 14px rgb(0 0 0 / 0.3);
+    --chart-observed: #6fcf9f;
+    --chart-forecast: #ff7d92;
+    --chart-band: rgb(255 125 146 / 0.14);
+  }
+}
