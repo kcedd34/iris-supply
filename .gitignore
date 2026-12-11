@@ -42,12 +42,9 @@
 # Never part of the application. Redundant with the allowlist, on purpose.
 docs/
 .local/
-.claude/
 .agents/
 specs/
 .specify/
-CLAUDE.md
-**/CLAUDE.md
 PRD*.md
 prd*.md
 deploy/webgateway/durable/
