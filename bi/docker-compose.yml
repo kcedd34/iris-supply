@@ -5,10 +5,11 @@ services:
   superset:
     build: .
     ports:
-      - "127.0.0.1:${SUPERSET_PORT:-8088}:8088"
+      - "${SUPERSET_BIND:-127.0.0.1}:${SUPERSET_PORT:-8088}:8088"
     environment:
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-rushdesk-local-only-change-me-0123456789abcdef}
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_PUBLIC_DEMO: ${SUPERSET_PUBLIC_DEMO:-0}
       # The SCO superserver, reached over the network of the RushDesk compose project.
       IRIS_URI: iris://SuperUser:${SCO_ADMIN_PASSWORD:-SYS}@sco:1972/SC
     networks: [rushdesk]
