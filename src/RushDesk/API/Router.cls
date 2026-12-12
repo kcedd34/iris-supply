@@ -1,5 +1,5 @@
 /// REST API of the application, served under /api/rushdesk.
-/// Every route is read-only except the weather refresh. The interactive spec is at /api/rushdesk/v1/openapi.
+/// Every route is read-only except the weather refresh and the three that track, close or reopen an issue. The interactive spec is at /api/rushdesk/v1/openapi.
 Class RushDesk.API.Router Extends %CSP.REST
 {
 
@@ -9,7 +9,10 @@ Parameter CHARSET = "UTF-8";
 
 Parameter HandleCorsRequest = 1;
 
-Parameter VERSION = "1.0.0";
+Parameter VERSION = "1.1.0";
+
+/// The resolution note of an issue closed from the RushDesk screen. The humidity refresh leaves such issues closed.
+Parameter DONENOTE = "Marked done in RushDesk";
 
 XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 {
@@ -31,6 +34,12 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/v1/humidity/refresh" Method="POST" Call="Refresh"/>
   <Route Url="/v1/issues" Method="GET" Call="Issues"/>
   <Route Url="/v1/kpis" Method="GET" Call="Kpis"/>
+  <Route Url="/v1/simulate/receipt" Method="GET" Call="SimulateReceipt"/>
+  <Route Url="/v1/simulate/delay" Method="GET" Call="SimulateDelay"/>
+  <Route Url="/v1/actions/:id/track" Method="POST" Call="TrackAction"/>
+  <Route Url="/v1/issues/:uid/close" Method="POST" Call="CloseIssue"/>
+  <Route Url="/v1/issues/:uid/reopen" Method="POST" Call="ReopenIssue"/>
+  <Route Url="/v1/production" Method="GET" Call="Production"/>
 </Routes>
 }
 
@@ -128,6 +137,92 @@ ClassMethod Kpis() As %Status
     quit $$$OK
 }
 
+/// Covers the open orders with and without a hypothetical receipt of one item.
+ClassMethod SimulateReceipt() As %Status
+{
+    quit ..Answer("simulate-receipt",{"item":(..Param("item")),"qty":(..Param("qty")),"arrives":(..Param("arrives")),"expires":(..Param("expires")),
+        "minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays")),"inbound":(..Param("inbound"))})
+}
+
+/// How many days late the shipments on the road can run before orders that can ship on time no longer can.
+ClassMethod SimulateDelay() As %Status
+{
+    quit ..Answer("simulate-delay",{"supplier":(..Param("supplier")),"minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays"))})
+}
+
+/// Error, warning and alert statistics of the production, by host and over time.
+ClassMethod Production() As %Status
+{
+    set hours=+..Param("hours")
+    write ##class(RushDesk.Production.Stats).Summary($select(hours:hours,1:168)).%ToJSON()
+    quit $$$OK
+}
+
+/// Only the issues this application raises can be changed from the screen.
+ClassMethod Ours(uid As %String) As %Boolean [ Private ]
+{
+    quit (uid?1"HUM-".E)||(uid?1"RD-".E)
+}
+
+/// Marks an issue done. It is closed in SCO with a note, so the SCO screens show the same.
+ClassMethod CloseIssue(uid As %String) As %Status
+{
+    if '..Ours(uid) quit ..Fail(404,"issue_not_found","Only issues raised by RushDesk can be closed here.")
+    set status=##class(RushDesk.Util.Sco).StatusOf(uid)
+    if status="" quit ..Fail(404,"issue_not_found","No issue '"_uid_"'. Track the action first.")
+    if status'="closed" {
+        set code=##class(RushDesk.Util.Sco).MarkClosed(uid,..#DONENOTE)
+        if code>299 quit ..Fail(500,"close_failed","SCO answered "_code_" when closing the issue.")
+    }
+    write {"uid":(uid),"status":"closed"}.%ToJSON()
+    quit $$$OK
+}
+
+/// Opens a closed issue again.
+ClassMethod ReopenIssue(uid As %String) As %Status
+{
+    if '..Ours(uid) quit ..Fail(404,"issue_not_found","Only issues raised by RushDesk can be changed here.")
+    set status=##class(RushDesk.Util.Sco).StatusOf(uid)
+    if status="" quit ..Fail(404,"issue_not_found","No issue '"_uid_"'.")
+    if status="closed" {
+        set code=##class(RushDesk.Util.Sco).UpdateIssue(uid,{"status":"open"})
+        if code>299 quit ..Fail(500,"reopen_failed","SCO did not reopen the issue.")
+    }
+    write {"uid":(uid),"status":(##class(RushDesk.Util.Sco).StatusOf(uid))}.%ToJSON()
+    quit $$$OK
+}
+
+/// Raises a SCO issue for an item of today's list, so it can be followed and closed there.
+ClassMethod TrackAction(id As %String) As %Status
+{
+    set asOf=..Param("asOf")
+    if asOf'="",##class(RushDesk.Config).Normalize(asOf)="" quit ..Fail(400,"bad_request","asOf must look like 2026-12-14 or 2026-12-14 08:00:00")
+    set brief={}.%FromJSON(##class(RushDesk.API.Service).Call("brief","{}",asOf))
+    set found=""
+    set iter=brief.actions.%GetIterator()
+    while iter.%GetNext(,.action) { if action.id=id set found=action quit }
+    if found="" quit ..Fail(404,"action_not_found","No action '"_id_"' on the list at this moment.")
+    set uid=found.issueUid
+    set current=##class(RushDesk.Util.Sco).StatusOf(uid)
+    if current="open" {
+        write {"uid":(uid),"status":"open","created":false}.%ToJSON()
+        quit $$$OK
+    }
+    if current'="" do ##class(RushDesk.Util.Sco).DeleteIssue(uid)
+    set band=$case(found.priority,1:2,2:3,:4)
+    set data={"value":(found.valueAtRisk),"route":(found.route),"detail":($extract(found.detail,1,300))}
+    set body={"uid":(uid),"description":($extract(found.title,1,128)),"severity":(band),"urgency":(band),"status":"open",
+              "issueData":(data.%ToJSON()),"triggerType":"externalEvent","impactedObjectType":"Location",
+              "impactedObjectId":(##class(RushDesk.Config).Get("warehouse")),"source":"RushDesk Actions",
+              "issueCategory":($case(found.kind,"call-supplier":"Supplier","short-basket":"Inventory","expired-stock":"Inventory","late-orders":"Orders","humidity":"Humidity",:"Operations")),
+              "issueRegion":"PA"}
+    set code=##class(RushDesk.Util.Sco).CreateIssue(body,.message)
+    if code'=201 quit ..Fail(500,"create_failed","SCO refused the issue: "_message)
+    set %response.Status="201 Created"
+    write {"uid":(uid),"status":"open","created":true}.%ToJSON()
+    quit $$$OK
+}
+
 ClassMethod OpenApi() As %Status
 {
     set stream=##class(%Dictionary.CompiledXData).%OpenId($classname()_"||Spec").Data
@@ -162,13 +257,15 @@ ClassMethod StatusFor(error As %String) As %String [ Private ]
         "supplier_not_found":"404 Not Found",
         "no_eligible_lot":"404 Not Found",
         "no_bill_of_materials":"404 Not Found",
+        "issue_not_found":"404 Not Found",
+        "action_not_found":"404 Not Found",
         "bad_request":"400 Bad Request",
         :"500 Internal Server Error")
 }
 
 ClassMethod Fail(status As %Integer, code As %String, message As %String) As %Status [ Private ]
 {
-    set %response.Status=status_" "_$case(status,400:"Bad Request",404:"Not Found",:"Error")
+    set %response.Status=status_" "_$case(status,400:"Bad Request",404:"Not Found",201:"Created",500:"Internal Server Error",:"Error")
     write {"error":(code),"message":(message)}.%ToJSON()
     quit $$$OK
 }
@@ -180,8 +277,8 @@ XData Spec [ MimeType = application/json ]
  "openapi": "3.0.3",
  "info": {
   "title": "RushDesk API",
-  "version": "1.0.0",
-  "description": "Decisions for the Monday morning at CrunchCo's warehouse, on top of InterSystems Supply Chain Orchestrator. Every route is read-only except POST /v1/humidity/refresh. Times are the warehouse's local time. Paths below are relative to /api/rushdesk."
+  "version": "1.1.0",
+  "description": "Decisions for the Monday morning at CrunchCo's warehouse, on top of InterSystems Supply Chain Orchestrator. Every route is read-only except POST /v1/humidity/refresh and the three POST routes that track, close or reopen an issue. Times are the warehouse's local time. Paths below are relative to /api/rushdesk."
  },
  "servers": [
   {
@@ -189,6 +286,277 @@ XData Spec [ MimeType = application/json ]
   }
  ],
  "paths": {
+"/v1/simulate/receipt": {
+  "get": {
+   "summary": "What a receipt would change",
+   "description": "Covers the open store orders due within `horizonDays` twice, once with the stock on hand and once with a hypothetical receipt, and returns the order lines that start to ship, the lines that give way, what still blocks orders and a fingerprint (`receiptId`). A receipt can ship from its arrival date until `minDays` before it expires; with exactly `minDays` left on arrival it ships that day only. Read-only: nothing is reserved or written.",
+   "parameters": [
+    {
+     "name": "item",
+     "in": "query",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "example": "PART001"
+     },
+     "description": "Part id."
+    },
+    {
+     "name": "qty",
+     "in": "query",
+     "schema": {
+      "type": "number",
+      "default": 100
+     },
+     "description": "Units received."
+    },
+    {
+     "name": "arrives",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "2026-12-14"
+     },
+     "description": "Arrival date. Default: the as-of day."
+    },
+    {
+     "name": "expires",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "2027-03-01"
+     },
+     "description": "Expiration date printed on the lot. Default: 90 days after the as-of day."
+    },
+    {
+     "name": "minDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     },
+     "description": "Shelf life a lot needs on the day it ships."
+    },
+    {
+     "name": "horizonDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     },
+     "description": "Only order lines due within this many days count."
+    },
+    {
+     "name": "inbound",
+     "in": "query",
+     "schema": {
+      "type": "boolean",
+      "default": false
+     },
+     "description": "Also count the shipments already on the road."
+    },
+    {
+     "name": "asOf",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "2026-12-11 09:00:00"
+     },
+     "description": "The moment to evaluate at. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The comparison",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "A parameter is missing or malformed"
+    },
+    "404": {
+     "description": "Unknown part"
+    }
+   }
+  }
+ },
+ "/v1/simulate/delay": {
+  "get": {
+   "summary": "How late can the shipments run",
+   "description": "Delays the shipments on the road by 0 to 14 days and reports, per delay, the order lines that could ship on time and no longer can. Without `supplier` every shipment is late; with it only that supplier's. The overview lists each supplier on its own.",
+   "parameters": [
+    {
+     "name": "supplier",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "SUP-0005"
+     },
+     "description": "Limit the delay to one supplier."
+    },
+    {
+     "name": "minDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     }
+    },
+    {
+     "name": "horizonDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     }
+    },
+    {
+     "name": "asOf",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "2026-12-11 09:00:00"
+     },
+     "description": "The moment to evaluate at. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The delay curve",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "Unknown supplier"
+    }
+   }
+  }
+ },
+ "/v1/production": {
+  "get": {
+   "summary": "Error statistics of the production",
+   "description": "Errors, warnings and alerts per host and over time, the messages that ended in error and the most frequent problem texts, read from the event log of the running production. Implements the idea DPI-I-772.",
+   "parameters": [
+    {
+     "name": "hours",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 168,
+      "minimum": 1,
+      "maximum": 2160
+     },
+     "description": "Size of the window. Up to 48 hours the chart buckets are hours, above that days."
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The statistics",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "/v1/actions/{id}/track": {
+  "post": {
+   "summary": "Raise a SCO issue for an item of today's list",
+   "description": "Creates the issue behind an action of the brief (id as listed in `/v1/brief`). Answers 201 when created and 200 when it is already open.",
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "example": "expired"
+     }
+    },
+    {
+     "name": "asOf",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "2026-12-11 09:00:00"
+     },
+     "description": "The moment to evaluate at. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Already open"
+    },
+    "201": {
+     "description": "Created"
+    },
+    "404": {
+     "description": "No such action"
+    }
+   }
+  }
+ },
+ "/v1/issues/{uid}/close": {
+  "post": {
+   "summary": "Mark an issue done",
+   "description": "Closes an issue raised by RushDesk (uid starting HUM- or RD-) in SCO Issue Management with the resolution note 'Marked done in RushDesk'. A damp-spell alert closed this way is not raised again by the weather refresh.",
+   "parameters": [
+    {
+     "name": "uid",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Closed"
+    },
+    "404": {
+     "description": "Not found, or not an issue of this application"
+    }
+   }
+  }
+ },
+ "/v1/issues/{uid}/reopen": {
+  "post": {
+   "summary": "Open an issue again",
+   "parameters": [
+    {
+     "name": "uid",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Open"
+    },
+    "404": {
+     "description": "Not found, or not an issue of this application"
+    }
+   }
+  }
+ },
   "/v1/items/{id}/next-lot": {
    "get": {
     "summary": "The in-stock lot that expires next",

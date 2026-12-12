@@ -38,14 +38,22 @@ ClassMethod DeleteIssue(uid As %String) As %Integer
 }
 
 /// Closes an issue the way the SCO screen does, with a resolution note. Returns the HTTP status (200 on success).
-ClassMethod CloseIssue(uid As %String, note As %String) As %Integer
+ClassMethod CloseIssue(uid As %String, note As %String, Output message As %String) As %Integer
 {
     new %response,%request
     do ..Context()
     set body={"resolutionNote":(note),"resolutionType":"noLongerValid"}
     set code=""
-    do ##class(SC.Core.API.KPI.IssueApiImpl).CloseIssue(uid,body,.code)
+    set result=##class(SC.Core.API.KPI.IssueApiImpl).CloseIssue(uid,body,.code)
+    set message=$select($isobject(result):result.%ToJSON(),1:$get(result))
     quit +code
+}
+
+/// Marks an issue closed through the SCO data API, which the web application's role may use.
+/// CloseIssue above also ends the SCO workflow, which needs privileges the public web role does not have.
+ClassMethod MarkClosed(uid As %String, note As %String) As %Integer
+{
+    quit ..UpdateIssue(uid,{"status":"closed","resolutionNote":(note),"resolutionType":"noLongerValid"})
 }
 
 /// The status of an issue ("" when it does not exist).
@@ -53,6 +61,13 @@ ClassMethod StatusOf(uid As %String) As %String
 {
     &sql(SELECT status INTO :status FROM SC_Data.Issue WHERE uid = :uid)
     quit $get(status)
+}
+
+/// The note an issue was closed with ("" when it has none).
+ClassMethod ResolutionOf(uid As %String) As %String
+{
+    &sql(SELECT resolutionNote INTO :note FROM SC_Data.Issue WHERE uid = :uid)
+    quit $get(note)
 }
 
 /// True when an issue with this uid exists.

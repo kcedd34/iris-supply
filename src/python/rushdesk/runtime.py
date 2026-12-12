@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 
-from . import brief, delivery, humidity, lots
+from datetime import timedelta
+
+from . import brief, delivery, humidity, lots, whatif
 
 PRESETS = [
     {"id": "snapshot", "label": "Friday Dec 11, 09:00", "asOf": "2026-12-11 09:00:00",
@@ -81,6 +83,18 @@ def handle(name: str, params: dict, as_of: str, cfg: dict, execute=_execute, spe
         return lots.expiring(execute, as_of, _int(params.get("withinDays"), min_days), cfg["warehouse"])
     if name == "pick":
         _, body = lots.pick_list(execute, params["id"], max(1, _int(params.get("qty"), 1)), as_of, min_days, cfg["warehouse"])
+        return body
+    if name == "simulate-receipt":
+        start = brief.day_of(as_of)
+        _, body = whatif.simulate_receipt(
+            execute, as_of, cfg, params.get("item"), params.get("qty") or 100,
+            params.get("arrives") or start.isoformat(), params.get("expires") or (start + timedelta(days=90)).isoformat(),
+            min_days, _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS),
+            str(params.get("inbound")).lower() == "true")
+        return body
+    if name == "simulate-delay":
+        _, body = whatif.stress_delay(execute, as_of, cfg, params.get("supplier") or None, min_days,
+                                      _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS))
         return body
     if name == "orders":
         return {"asOf": as_of, **brief.sales(execute, as_of)}

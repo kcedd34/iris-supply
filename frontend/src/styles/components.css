@@ -193,3 +193,9 @@
 
 .nowrap { white-space: nowrap; }
 .table td.name { min-width: 170px; }
+
+/* Today's list: money at stake and finished items */
+.todo-value { margin-top: 6px; font-size: 0.88rem; color: var(--ink); }
+.todo-item.done { opacity: 0.62; }
+.todo-item.done .todo-title { text-decoration: line-through; }
+.todo-item.done .todo-rank { background: var(--ok-soft); color: var(--ok); }

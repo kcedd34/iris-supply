@@ -11,7 +11,9 @@ const PAGES: Entry[] = [
   { id: "p-lots", label: "Next lot", hint: "Page", go: "/lots" },
   { id: "p-humidity", label: "Humidity", hint: "Page", go: "/humidity" },
   { id: "p-orders", label: "Orders and revenue", hint: "Page", go: "/orders" },
+  { id: "p-whatif", label: "What if: a receipt or a late shipment", hint: "Page", go: "/whatif" },
   { id: "p-issues", label: "Issues", hint: "Page", go: "/issues" },
+  { id: "p-production", label: "Production errors", hint: "Page", go: "/production" },
   { id: "p-api", label: "API and how it works", hint: "Page", go: "/api" },
 ];
 

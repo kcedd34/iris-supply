@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { open } from "./helpers";
 
 test.describe("Phone", () => {
-  for (const route of ["/", "/suppliers", "/lots", "/humidity", "/orders", "/issues", "/api"]) {
+  for (const route of ["/", "/suppliers", "/lots", "/humidity", "/orders", "/whatif", "/whatif?tab=delay", "/issues", "/production", "/api"]) {
     test(`${route} fits the screen without sideways scrolling`, async ({ page }) => {
       await open(page, route);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

@@ -119,6 +119,11 @@ ClassMethod Evaluate(asOf As %String = "") As %DynamicObject
         set body={"description":(spell.description),"severity":(spell.severity),"urgency":(spell.urgency),
                   "status":"open","issueData":(data.%ToJSON())}
         set current=##class(RushDesk.Util.Sco).StatusOf(uid)
+        if current="closed",##class(RushDesk.Util.Sco).ResolutionOf(uid)[##class(RushDesk.API.Router).#DONENOTE {
+            // Someone marked this alert done on the RushDesk screen: leave it alone.
+            do result.issues.%Push({"uid":(uid),"severity":(spell.severity),"urgency":(spell.urgency),"done":true})
+            continue
+        }
         if current="closed" {
             // The forecast changed its mind after the alert was closed: raise a fresh one.
             do ##class(RushDesk.Util.Sco).DeleteIssue(uid)

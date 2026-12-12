@@ -15,6 +15,8 @@ ClassMethod Run() As %Status
     set widgets=..Widgets()
     set iter=widgets.%GetIterator()
     while iter.%GetNext(,.w) {
+        // A widget fed by a KPI needs no pivot definition.
+        if w.%IsDefined("kpi") continue
         set st=..Pivot(w.name,w.cube,w.mdx)
         if $$$ISERR(st) quit
     }
@@ -42,7 +44,7 @@ ClassMethod Board(widgets As %DynamicArray) As %Status
     set board.fullName=full
     set board.title="RushDesk warehouse"
     set board.description="Supplier delivery, expiring stock, humidity and store orders on one screen"
-    set board.gridRows=12
+    set board.gridRows=16
     set board.gridCols=12
     set board.snapTo=1
     set board.snapGrid=1
@@ -56,7 +58,7 @@ ClassMethod Board(widgets As %DynamicArray) As %Status
         set widget.type="pivot"
         set widget.subtype=w.subtype
         set widget.subtypeClass=w.subtypeClass
-        set widget.dataSource=..#FOLDER_"/"_w.name_".pivot"
+        set widget.dataSource=$select(w.%IsDefined("kpi"):w.kpi_".kpi",1:..#FOLDER_"/"_w.name_".pivot")
         set widget.width=200
         set widget.height=200
         set widget.showToolbar=1
@@ -86,6 +88,8 @@ ClassMethod Widgets() As %DynamicArray
         "mdx":"SELECT NON EMPTY {[Measures].[PeakHumidity],[Measures].[AvgHumidity]} ON 0, NON EMPTY [Time].[H1].[Day].Members ON 1 FROM [WarehouseHumidityCube]"})
     do a.%Push({"name":"Hours by humidity band","title":"Hours by humidity band","cube":"WarehouseHumidityCube","subtype":"barChart","subtypeClass":"barChart","row":8,"col":8,"rows":4,"cols":4,
         "mdx":"SELECT NON EMPTY [Measures].[Hours] ON 0, NON EMPTY [Band].[H1].[Band].Members ON 1 FROM [WarehouseHumidityCube]"})
+    // The production error statistics, from the KPI in RushDesk.Production.ErrorsKpi.
+    do a.%Push({"name":"Production errors by host","title":"Production errors by host","kpi":"RushDesk Production Errors","subtype":"pivot","subtypeClass":"pivot","row":12,"col":0,"rows":4,"cols":12})
     quit a
 }
 

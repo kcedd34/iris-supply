@@ -56,3 +56,17 @@ test.describe("Shell", () => {
     await expect(page.getByText(/expiring before Jan 11/)).toBeVisible();
   });
 });
+
+test.describe("Shell: new pages", () => {
+  test("the palette opens the what-if and production pages", async ({ page }) => {
+    await open(page);
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox", { name: "Search" }).fill("what if");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/whatif/);
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox", { name: "Search" }).fill("production");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/production/);
+  });
+});

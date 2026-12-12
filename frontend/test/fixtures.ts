@@ -41,8 +41,8 @@ export const brief = (): Brief => ({
   revenue: [], issues: { open: 4, closed: 0, bySeverity: { High: 2, Medium: 2, Low: 0 }, items: [] },
   humidity: [{ start: "2026-12-13 18:00:00", end: "2026-12-15 06:00:00", hours: 37, spanHours: 37, peak: 96, average: 91, peakAt: "2026-12-14 14:00:00", state: "upcoming", startsInHours: 57, severity: 1, urgency: 3, label: "Critical", uid: "HUM-2026121318-LOC-WARE-001", lots: [], highRiskLots: 25, recommendation: "Move cookies to the climate cage.", description: "Humidity will be high" }],
   actions: [
-    { id: "call-SUP-0005", kind: "call-supplier", priority: 1, title: "Call Prairie Crunch Snacks", detail: "59% on time.", who: supplier().contact, route: "/suppliers/SUP-0005" },
-    { id: "humidity-x", kind: "humidity", priority: 1, title: "Damp air in 57 h: 96% peak for 37 h", detail: "Move cookies to the climate cage.", who: null, route: "/humidity" },
+    { id: "call-SUP-0005", kind: "call-supplier", priority: 1, title: "Call Prairie Crunch Snacks", detail: "59% on time.", who: supplier().contact, route: "/suppliers/SUP-0005", valueAtRisk: 15505, valueBasis: "Purchase orders on the road that are projected late", issueUid: "RD-CALL-SUP-0005", issueStatus: null },
+    { id: "humidity-x", kind: "humidity", priority: 1, title: "Damp air in 57 h: 96% peak for 37 h", detail: "Move cookies to the climate cage.", who: null, route: "/humidity", valueAtRisk: 43716, valueBasis: "Purchase cost of the lots at high risk in this spell", issueUid: "HUM-2026121318-LOC-WARE-001", issueStatus: "open" },
   ],
   totals: { revenue: 361968, openRevenue: 52190 },
 });

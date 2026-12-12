@@ -11,6 +11,12 @@ ClassMethod Run(role As %String = "RushDesk_Runtime") As %Status
         if grant.%SQLCODE<0 quit
     }
     if $get(grant)'="",grant.%SQLCODE<0 quit $$$ERROR($$$GeneralError,"Grant failed on "_table_": "_grant.%Message)
+    // The production statistics screen reads the event log, the message headers and the production items.
+    for table="Ens_Util.Log","Ens.MessageHeader","Ens_Config.Item" {
+        set grant=##class(%SQL.Statement).%ExecDirect(,"GRANT SELECT ON "_table_" TO "_role)
+        if grant.%SQLCODE<0 quit
+    }
+    if grant.%SQLCODE<0 quit $$$ERROR($$$GeneralError,"Grant failed on "_table_": "_grant.%Message)
     quit $$$OK
 }
 

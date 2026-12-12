@@ -1,0 +1,169 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { render } from "@testing-library/react";
+import { ErrorBars, fill } from "../src/charts/ErrorBars";
+import { addDays, WhatIfPage } from "../src/pages/WhatIf";
+import { ProductionPage } from "../src/pages/Production";
+import type { DelaySim, ProductionStats, ReceiptSim } from "../src/api/types";
+import { renderWithApp } from "./render";
+
+const totals = { lines: 618, coveredLines: 357, orders: 350, coveredOrders: 271, baskets: 618, coveredBaskets: 357, value: 31364, coveredValue: 16961 };
+
+const receipt = (over: Partial<ReceiptSim> = {}): ReceiptSim => ({
+  asOf: "2026-12-11 09:00:00", item: { id: "PART001", name: "Candy Canes (12 ct)", family: "Peppermint", type: "Part" },
+  policy: { minShelfDays: 21, horizonDays: 21, includeInbound: false },
+  receipt: { item: "PART001", quantity: 500, arrives: "2026-12-14", expires: "2027-03-01" },
+  verdict: { usable: true, boundary: false, usableFrom: "2026-12-14", usableUntil: "2027-02-08", reason: "It can be shipped from 2026-12-14 until 2027-02-08." },
+  usedUnits: 281, unusedUnits: 219, before: totals, after: { ...totals, coveredOrders: 311, coveredValue: 25485 },
+  gain: { orders: 119, lines: 144, value: 8524 },
+  gained: [{ order: "03abd930-aaaa", customer: "Main Street Market", basket: "PROD007", quantity: 1, shipBy: "2026-12-14", value: 90 }], gainedCount: 165,
+  lost: [], lostCount: 0, stillBlocked: { lines: 117, byPart: [{ item: "PART004", lines: 68 }] },
+  receiptId: "RCT-0C264B74AD", note: "A read-only simulation.", ...over,
+});
+
+const delay = (over: Partial<DelaySim> = {}): DelaySim => ({
+  asOf: "2026-12-11 09:00:00", policy: { minShelfDays: 21, horizonDays: 21 }, baseline: { ...totals, coveredOrders: 350, coveredLines: 618 },
+  delays: [0, 1, 7],
+  overview: [{ supplier: "SUP-0001", name: "North Pole Confections", shipmentsOnTheRoad: 13, unitsOnTheRoad: 4794, lostLinesAtMax: 0, lostValueAtMax: 0, firstBreakDays: null }],
+  scope: { supplier: null, name: "All suppliers" }, firstBreakDays: 1,
+  curve: [
+    { delayDays: 0, coveredLines: 618, coveredValue: 31364, coveredBaskets: 618, lostLines: 0, lostValue: 0, lostOrders: 0, broken: [] },
+    { delayDays: 1, coveredLines: 608, coveredValue: 30864, coveredBaskets: 608, lostLines: 10, lostValue: 500, lostOrders: 9, broken: [] },
+    { delayDays: 7, coveredLines: 562, coveredValue: 28620, coveredBaskets: 562, lostLines: 56, lostValue: 2744, lostOrders: 47, broken: [] },
+  ], ...over,
+});
+
+const stats = (over: Partial<ProductionStats> = {}): ProductionStats => ({
+  hours: 168, bucket: "day", serverTime: "2026-12-12 14:00:00", truncated: false, note: "Counts come from the event log.", problems: [],
+  production: { name: "SC.Core.BP.SCDefaultProduction", state: "running" },
+  totals: { errors: 4, warnings: 6, alerts: 0, asserts: 0, failedMessages: 2, logged: 10 },
+  buckets: [{ t: "2026-12-11", errors: 4, warnings: 6, alerts: 0 }],
+  items: [
+    { name: "RushDesk.OpenMeteoOperation", className: "RushDesk.Integration.OpenMeteoOperation", enabled: 1, category: "", errors: 4, warnings: 1, alerts: 0, failedMessages: 0, lastEvent: "2026-12-11 20:49:42", lastText: "x" },
+    { name: "RushDesk.WeatherService", className: "RushDesk.Integration.WeatherService", enabled: 1, category: "", errors: 0, warnings: 0, alerts: 0, failedMessages: 0, lastEvent: "", lastText: "" },
+  ],
+  messages: [{ type: "Error", text: "Unable to open TCP/IP socket", count: 2, last: "2026-12-11 19:50:00" }], ...over,
+});
+
+function serve(routes: Record<string, unknown>) {
+  const seen: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    seen.push(url);
+    const hit = Object.entries(routes).find(([path]) => url.includes(path));
+    const body = hit ? hit[1] : {};
+    return new Response(JSON.stringify(body), { status: 200 });
+  }));
+  return seen;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("date helper", () => {
+  it("adds days across month and year ends", () => {
+    expect(addDays("2026-12-11", 3)).toBe("2026-12-14");
+    expect(addDays("2026-12-30", 3)).toBe("2027-01-02");
+    expect(addDays("2027-03-01", -1)).toBe("2027-02-28");
+  });
+});
+
+describe("error chart", () => {
+  it("fills quiet days with zeros up to the server time", () => {
+    const points = fill([{ t: "2026-12-11", errors: 4, warnings: 1, alerts: 0 }], "2026-12-12 14:00:00", 72, "day");
+    expect(points.map((p) => p.t)).toEqual(["2026-12-10", "2026-12-11", "2026-12-12"]);
+    expect(points.map((p) => p.errors)).toEqual([0, 4, 0]);
+  });
+
+  it("buckets short windows by the hour", () => {
+    const points = fill([{ t: "2026-12-12 13", errors: 1, warnings: 0, alerts: 0 }], "2026-12-12 14:20:00", 3, "hour");
+    expect(points.map((p) => p.t)).toEqual(["2026-12-12 12", "2026-12-12 13", "2026-12-12 14"]);
+    expect(points[1].errors).toBe(1);
+  });
+
+  it("describes itself for screen readers", () => {
+    render(<ErrorBars points={[{ t: "2026-12-11", errors: 4, warnings: 6, alerts: 0 }]} bucket="day" />);
+    expect(screen.getByRole("img")).toHaveAttribute("aria-label", "10 problem events logged, per day");
+  });
+});
+
+describe("what-if page", () => {
+  it("shows the verdict, the gain and the next bottleneck of a receipt", async () => {
+    const seen = serve({ "/meta": { asOf: "2026-12-11 09:00:00" }, "/items": { items: [{ id: "PART001", name: "Candy Canes (12 ct)", family: null, type: "Part" }] }, "/simulate/receipt": receipt() });
+    renderWithApp(<WhatIfPage />, "/whatif");
+    expect(await screen.findByTestId("verdict")).toHaveTextContent("shipped from 2026-12-14");
+    expect(screen.getByText("271 → 311")).toBeInTheDocument();
+    expect(screen.getByText("119 more orders")).toBeInTheDocument();
+    expect(screen.getByText("68 lines waiting")).toBeInTheDocument();
+    expect(screen.getByText("RCT-0C264B74AD")).toBeInTheDocument();
+    expect(seen.some((u) => u.includes("item=PART001") && u.includes("arrives=2026-12-14"))).toBe(true);
+  });
+
+  it("says so when the receipt cannot ship", async () => {
+    serve({ "/meta": { asOf: "2026-12-11" }, "/items": { items: [] }, "/simulate/receipt": receipt({ verdict: { usable: false, boundary: false, usableFrom: null, usableUntil: null, reason: "It arrives with 20 days left." }, gain: { orders: 0, lines: 0, value: 0 } }) });
+    renderWithApp(<WhatIfPage />, "/whatif");
+    expect(await screen.findByText("Hold this receipt: it cannot ship.")).toBeInTheDocument();
+    expect(screen.getAllByText("No change").length).toBeGreaterThan(0);
+  });
+
+  it("explains an error from the API instead of failing", async () => {
+    serve({ "/meta": { asOf: "2026-12-11" }, "/items": { items: [] }, "/simulate/receipt": { error: "bad_request", message: "quantity must be greater than zero" } });
+    renderWithApp(<WhatIfPage />, "/whatif");
+    expect(await screen.findByText("quantity must be greater than zero")).toBeInTheDocument();
+  });
+
+  it("moves the expiry date with the edge-of-the-rule buttons", async () => {
+    const seen = serve({ "/meta": { asOf: "2026-12-11 09:00:00" }, "/items": { items: [] }, "/simulate/receipt": receipt() });
+    renderWithApp(<WhatIfPage />, "/whatif");
+    await screen.findByTestId("verdict");
+    await userEvent.click(screen.getByRole("button", { name: "Exactly 21 days left" }));
+    await waitFor(() => expect(seen.some((u) => u.includes("expires=2027-01-04"))).toBe(true));
+    await userEvent.click(screen.getByRole("button", { name: "20 days left" }));
+    await waitFor(() => expect(seen.some((u) => u.includes("expires=2027-01-03"))).toBe(true));
+  });
+
+  it("reads the delay curve in plain words", async () => {
+    serve({ "/suppliers": { suppliers: [] }, "/simulate/delay": delay() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=delay");
+    expect(await screen.findByTestId("delay-headline")).toHaveTextContent("From 1 day late, 9 orders worth $500 can no longer ship on time.");
+    expect(screen.getByText("Absorbed by other suppliers")).toBeInTheDocument();
+    expect(screen.getByText("47 orders, $2,744")).toBeInTheDocument();
+  });
+
+  it("reassures when nothing breaks", async () => {
+    serve({ "/suppliers": { suppliers: [] }, "/simulate/delay": delay({ firstBreakDays: null, curve: delay().curve.map((c) => ({ ...c, lostLines: 0, lostValue: 0, lostOrders: 0 })) }) });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=delay");
+    expect(await screen.findByTestId("delay-headline")).toHaveTextContent("can run 7 days late without stopping an order");
+  });
+});
+
+describe("production page", () => {
+  it("lists the hosts, the totals and the frequent messages", async () => {
+    serve({ "/production": stats() });
+    renderWithApp(<ProductionPage />, "/production");
+    expect(await screen.findByText("SC.Core.BP.SCDefaultProduction")).toBeInTheDocument();
+    expect(screen.getByText("running")).toBeInTheDocument();
+    expect(screen.getByText("Unable to open TCP/IP socket")).toBeInTheDocument();
+    expect(screen.getByText("RushDesk.WeatherService")).toBeInTheDocument();
+    expect(screen.getByRole("img")).toHaveAttribute("aria-label", "10 problem events logged, per day");
+  });
+
+  it("shows a calm empty state when nothing was logged", async () => {
+    serve({ "/production": stats({ totals: { errors: 0, warnings: 0, alerts: 0, asserts: 0, failedMessages: 0, logged: 0 }, buckets: [], messages: [] }) });
+    renderWithApp(<ProductionPage />, "/production");
+    expect(await screen.findByText("Quiet production")).toBeInTheDocument();
+    expect(screen.getByText("No problem messages in this window.")).toBeInTheDocument();
+  });
+
+  it("asks for the window the user picks", async () => {
+    const seen = serve({ "/production": stats() });
+    renderWithApp(<ProductionPage />, "/production");
+    await screen.findByText("running");
+    await userEvent.click(screen.getByRole("button", { name: "24 hours" }));
+    await waitFor(() => expect(seen.some((u) => u.includes("hours=24"))).toBe(true));
+  });
+
+  it("tells the user when part of the data could not be read", async () => {
+    serve({ "/production": stats({ problems: ["Event log: not privileged"] }) });
+    renderWithApp(<ProductionPage />, "/production");
+    expect(await screen.findByText(/Event log: not privileged/)).toBeInTheDocument();
+  });
+});

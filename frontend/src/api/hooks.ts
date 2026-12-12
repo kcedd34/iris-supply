@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "./client";
 import type {
-  Brief, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, RefreshResult, Sales, SupplierDetail,
-  Supplier, RevenueRow,
+  Brief, DelaySim, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
+  RefreshResult, Sales, SupplierDetail, Supplier, RevenueRow,
 } from "./types";
 
 const STALE = 30_000;
@@ -77,4 +77,39 @@ export function useRefreshWeather(asOf?: string) {
       for (const key of ["humidity", "brief", "issues", "kpis"]) void client.invalidateQueries({ queryKey: [key] });
     },
   });
+}
+
+export interface ReceiptQuery { item: string; qty: number; arrives: string; expires: string; minDays: number; inbound: boolean }
+
+export const useReceiptSim = (q: ReceiptQuery, asOf?: string) =>
+  useQuery({
+    queryKey: ["sim-receipt", q, asOf],
+    queryFn: () => get<ReceiptSim>("/simulate/receipt", { item: q.item, qty: q.qty, arrives: q.arrives, expires: q.expires, minDays: q.minDays, inbound: q.inbound, asOf }, true),
+    enabled: !!q.item && q.qty > 0 && !!q.arrives && !!q.expires,
+    staleTime: STALE,
+    placeholderData: (previous) => previous,
+  });
+
+export const useDelaySim = (supplier: string, minDays: number, asOf?: string) =>
+  useQuery({
+    queryKey: ["sim-delay", supplier, minDays, asOf],
+    queryFn: () => get<DelaySim>("/simulate/delay", { supplier, minDays, asOf }, true),
+    staleTime: STALE,
+    placeholderData: (previous) => previous,
+  });
+
+export const useProduction = (hours: number) =>
+  useQuery({ queryKey: ["production", hours], queryFn: () => get<ProductionStats>("/production", { hours }), staleTime: 15_000 });
+
+/** Track an action as a SCO issue, mark it done, or open it again. */
+export function useIssueActions(asOf?: string) {
+  const client = useQueryClient();
+  const done = () => {
+    for (const key of ["brief", "issues", "kpis"]) void client.invalidateQueries({ queryKey: [key] });
+  };
+  return {
+    track: useMutation({ mutationFn: (actionId: string) => post<{ uid: string }>(`/actions/${encodeURIComponent(actionId)}/track`, { asOf }), onSuccess: done }),
+    close: useMutation({ mutationFn: (uid: string) => post<{ uid: string }>(`/issues/${encodeURIComponent(uid)}/close`), onSuccess: done }),
+    reopen: useMutation({ mutationFn: (uid: string) => post<{ uid: string }>(`/issues/${encodeURIComponent(uid)}/reopen`), onSuccess: done }),
+  };
 }

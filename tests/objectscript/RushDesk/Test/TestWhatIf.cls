@@ -1,0 +1,76 @@
+/// The receipt simulation and the supplier delay test, through the REST API.
+Class RushDesk.Test.TestWhatIf Extends RushDesk.Test.Base
+{
+
+Method TestAFreshReceiptLetsMoreOrdersShip()
+{
+    set body=..Get("/v1/simulate/receipt?item=PART001&qty=500&arrives=2026-12-14&expires=2027-03-01",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertEquals(body.before.coveredOrders,271,"orders that ship on the stock on hand")
+    do $$$AssertEquals(body.after.coveredOrders,311,"orders that ship with the receipt")
+    do $$$AssertEquals(body.gain.orders,119,"orders gained")
+    do $$$AssertTrue(body.verdict.usable,"the receipt is usable")
+    do $$$AssertEquals(body.verdict.usableUntil,"2027-02-08","ships until 21 days before it expires")
+    do $$$AssertTrue($extract(body.receiptId,1,4)="RCT-","the receipt has a fingerprint")
+}
+
+Method TestTheBoundaryShipsOnArrivalDayOnly()
+{
+    set body=..Get("/v1/simulate/receipt?item=PART001&qty=500&arrives=2026-12-14&expires=2027-01-04",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertTrue(body.verdict.boundary,"exactly 21 days left is the boundary")
+    do $$$AssertTrue(body.gain.lines>0,"it still covers some lines")
+}
+
+Method TestOneDayShortCannotShip()
+{
+    set body=..Get("/v1/simulate/receipt?item=PART001&qty=500&arrives=2026-12-14&expires=2027-01-03",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertTrue('body.verdict.usable,"20 days left is not enough")
+    do $$$AssertEquals(body.gain.lines,0,"no gain")
+}
+
+Method TestBadReceiptsAreRefused()
+{
+    set body=..Get("/v1/simulate/receipt?item=NOPE",.status)
+    do $$$AssertEquals(status,404,"unknown part is 404")
+    do $$$AssertEquals(body.error,"item_not_found","error code")
+    set body=..Get("/v1/simulate/receipt",.status)
+    do $$$AssertEquals(status,400,"missing part is 400")
+    set body=..Get("/v1/simulate/receipt?item=PART001&arrives=tomorrow",.status)
+    do $$$AssertEquals(status,400,"bad date is 400")
+}
+
+Method TestDelayCurveStartsCleanAndBreaksWithinADay()
+{
+    set body=..Get("/v1/simulate/delay",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertEquals(body.curve.%Size(),8,"eight delays tested")
+    do $$$AssertEquals(body.curve.%Get(0).lostLines,0,"nothing is lost on time")
+    do $$$AssertEquals(body.firstBreakDays,1,"one day late already breaks orders")
+    do $$$AssertEquals(body.baseline.coveredOrders,350,"every order ships on time at the baseline")
+    do $$$AssertEquals(body.overview.%Size(),6,"one row per supplier")
+}
+
+Method TestOneSupplierIsAbsorbed()
+{
+    set body=..Get("/v1/simulate/delay?supplier=SUP-0001",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertEquals(body.scope.name,"North Pole Confections","scope")
+    do $$$AssertEquals(body.curve.%Get(7).lostLines,0,"the other suppliers make the same parts")
+}
+
+Method TestUnknownSupplierIs404()
+{
+    set body=..Get("/v1/simulate/delay?supplier=NOPE",.status)
+    do $$$AssertEquals(status,404,"404")
+    do $$$AssertEquals(body.error,"supplier_not_found","error code")
+}
+
+Method TestSimulationsRefusePost()
+{
+    do ..Request("POST","/api/rushdesk/v1/simulate/receipt",.status,.body)
+    do $$$AssertTrue(status>=400,"the simulation is read-only")
+}
+
+}

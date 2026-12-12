@@ -1,0 +1,247 @@
+"""What-if planning: the allocation engine, the receipt simulation and the delay test."""
+from datetime import date, datetime
+
+import pytest
+
+from rushdesk import whatif
+
+AS_OF = "2026-12-11 09:00:00"
+STAMP = datetime(2026, 12, 11, 9)
+CFG = {"warehouse": "LOC-WARE-001", "minShelfDays": 21}
+BOMS = {"B1": [("P1", 1.0)], "B2": [("P1", 1.0), ("P2", 2.0)]}
+
+
+def line(uid, basket="B1", qty=1.0, ship=date(2026, 12, 12), value=10.0, order=None):
+    return {"line": uid, "order": order or uid, "customer": "Store", "basket": basket, "quantity": qty, "shipBy": ship, "value": value}
+
+
+def stock(part, left, expires=None, label=None, arrives=date.min):
+    return {"part": part, "label": label or f"{part}-{left}", "left": left, "from": arrives, "expires": expires, "source": "stock"}
+
+
+def covered(result):
+    return {r["line"]: r["covered"] for r in result}
+
+
+# ---------------------------------------------------------------------------------------------- allocation
+
+def test_each_line_takes_from_the_oldest_lot_first():
+    supply = [stock("P1", 1, datetime(2027, 3, 1), "late"), stock("P1", 1, datetime(2027, 2, 1), "early")]
+    out = whatif.allocate([line("a")], BOMS, supply, STAMP, 21)
+    assert out[0]["used"][0]["label"] == "early"
+
+
+def test_a_line_is_covered_whole_or_not_at_all():
+    supply = [stock("P1", 5, datetime(2027, 6, 1)), stock("P2", 1, datetime(2027, 6, 1))]
+    out = whatif.allocate([line("a", "B2")], BOMS, supply, STAMP, 21)   # needs 1 of P1 and 2 of P2, only 1 of P2 exists
+    assert out[0]["covered"] is False
+    assert out[0]["blockedBy"] == [{"item": "P2", "short": 1.0}]
+    assert out[0]["used"] == []
+
+
+def test_a_failed_line_leaves_the_stock_for_the_next_one():
+    supply = [stock("P1", 1, datetime(2027, 6, 1)), stock("P2", 1, datetime(2027, 6, 1))]
+    out = whatif.allocate([line("a", "B2", ship=date(2026, 12, 12)), line("b", "B1", ship=date(2026, 12, 13))], BOMS, supply, STAMP, 21)
+    assert covered(out) == {"a": False, "b": True}
+
+
+def test_the_shelf_life_rule_is_checked_on_the_ship_day():
+    expires = datetime(2027, 1, 1, 9)               # 21 days after the snapshot, exactly
+    supply = [stock("P1", 5, expires)]
+    ships_now = whatif.allocate([line("a", ship=date(2026, 12, 11))], BOMS, supply, STAMP, 21)
+    ships_later = whatif.allocate([line("b", ship=date(2026, 12, 12))], BOMS, supply, STAMP, 21)
+    assert ships_now[0]["covered"] is True          # the boundary ships
+    assert ships_later[0]["covered"] is False       # a day later it has 20 days left
+
+
+def test_an_overdue_line_is_judged_as_of_now_not_in_the_past():
+    supply = [stock("P1", 5, datetime(2027, 1, 1, 9))]
+    out = whatif.allocate([line("a", ship=date(2026, 12, 1))], BOMS, supply, STAMP, 21)
+    assert out[0]["shipDay"] == date(2026, 12, 11)
+    assert out[0]["covered"] is True
+
+
+def test_a_lot_that_has_not_arrived_cannot_ship_yet():
+    supply = [stock("P1", 5, None, arrives=date(2026, 12, 15))]
+    out = whatif.allocate([line("early", ship=date(2026, 12, 14)), line("late", ship=date(2026, 12, 15))], BOMS, supply, STAMP, 21)
+    assert covered(out) == {"early": False, "late": True}
+
+
+def test_a_lot_without_an_expiry_never_blocks():
+    out = whatif.allocate([line("a")], BOMS, [stock("P1", 1, None)], STAMP, 21)
+    assert out[0]["covered"] is True
+
+
+def test_a_basket_without_a_bill_of_materials_is_not_covered():
+    out = whatif.allocate([line("a", "NOPE")], BOMS, [stock("P1", 5)], STAMP, 21)
+    assert out[0]["covered"] is False
+
+
+def test_allocation_does_not_change_the_supply_it_is_given():
+    supply = [stock("P1", 1, datetime(2027, 6, 1))]
+    whatif.allocate([line("a")], BOMS, supply, STAMP, 21)
+    assert supply[0]["left"] == 1
+
+
+def test_lines_are_served_in_the_order_given():
+    supply = [stock("P1", 1, datetime(2027, 6, 1))]
+    out = whatif.allocate([line("first"), line("second")], BOMS, supply, STAMP, 21)
+    assert covered(out) == {"first": True, "second": False}
+
+
+def test_totals_count_lines_orders_baskets_and_value():
+    out = whatif.allocate([line("a", value=10, order="o1"), line("b", value=5, order="o1"), line("c", value=7, order="o2")],
+                          BOMS, [stock("P1", 2)], STAMP, 21)
+    t = whatif.totals(out)
+    assert (t["lines"], t["coveredLines"], t["orders"], t["coveredOrders"]) == (3, 2, 2, 1)
+    assert (t["value"], t["coveredValue"]) == (22.0, 15.0)
+
+
+# ------------------------------------------------------------------------------------------------ verdict
+
+def test_a_receipt_with_plenty_of_life_is_usable_until_the_window_closes():
+    v = whatif.receipt_verdict(date(2026, 12, 14), date(2027, 3, 1), 21)
+    assert v["usable"] and not v["boundary"]
+    assert (v["usableFrom"], v["usableUntil"]) == ("2026-12-14", "2027-02-08")
+
+
+def test_a_receipt_with_exactly_the_minimum_ships_on_arrival_day_only():
+    v = whatif.receipt_verdict(date(2026, 12, 14), date(2027, 1, 4), 21)
+    assert v["usable"] and v["boundary"]
+    assert v["usableFrom"] == v["usableUntil"] == "2026-12-14"
+
+
+def test_a_receipt_one_day_short_cannot_ship():
+    v = whatif.receipt_verdict(date(2026, 12, 14), date(2027, 1, 3), 21)
+    assert not v["usable"] and v["usableFrom"] is None
+    assert "20 days" in v["reason"]
+
+
+# -------------------------------------------------------------------------------- receipt (real dataset)
+
+def receipt(execute, item="PART001", qty=500, arrives="2026-12-14", expires="2027-03-01", **kw):
+    return whatif.simulate_receipt(execute, AS_OF, CFG, item, qty, arrives, expires, **kw)
+
+
+def test_a_fresh_receipt_of_the_scarce_part_lets_more_orders_ship(execute):
+    code, body = receipt(execute)
+    assert code == 200
+    assert body["after"]["coveredOrders"] > body["before"]["coveredOrders"]
+    assert body["gain"]["orders"] > 0 and body["gain"]["value"] > 0
+    assert 0 < body["usedUnits"] <= 500
+    assert body["usedUnits"] + body["unusedUnits"] == 500
+
+
+def test_the_gain_matches_the_difference_between_the_two_plans(execute):
+    _, b = receipt(execute)
+    assert b["gain"]["lines"] == b["after"]["coveredLines"] - b["before"]["coveredLines"]
+    assert b["gain"]["value"] == pytest.approx(b["after"]["coveredValue"] - b["before"]["coveredValue"], abs=0.02)
+    assert b["gainedCount"] - b["lostCount"] == b["gain"]["lines"]
+
+
+def test_a_receipt_one_day_short_of_the_minimum_changes_nothing(execute):
+    _, b = receipt(execute, expires="2027-01-03")
+    assert b["verdict"]["usable"] is False
+    assert b["gain"] == {"orders": 0, "lines": 0, "value": 0}
+    assert b["usedUnits"] == 0
+
+
+def test_the_boundary_receipt_helps_less_than_a_fresh_one(execute):
+    _, boundary = receipt(execute, expires="2027-01-04")
+    _, fresh = receipt(execute)
+    assert boundary["verdict"]["boundary"] is True
+    assert 0 < boundary["gain"]["lines"] < fresh["gain"]["lines"]
+
+
+def test_a_part_the_orders_do_not_need_changes_nothing(execute):
+    _, b = receipt(execute, item="PART002")
+    assert b["gain"]["lines"] == 0
+
+
+def test_counting_the_shipments_on_the_road_raises_the_baseline(execute):
+    _, shelf = receipt(execute)
+    _, road = receipt(execute, include_inbound=True)
+    assert road["before"]["coveredOrders"] > shelf["before"]["coveredOrders"]
+
+
+def test_the_policy_window_is_reported_and_used(execute):
+    _, strict = receipt(execute, min_days=60)
+    _, lax = receipt(execute, min_days=0)
+    assert strict["policy"]["minShelfDays"] == 60
+    assert lax["before"]["coveredLines"] >= strict["before"]["coveredLines"]
+
+
+def test_the_fingerprint_is_stable_and_follows_the_inputs(execute):
+    _, a = receipt(execute)
+    _, b = receipt(execute)
+    _, c = receipt(execute, qty=501)
+    assert a["receiptId"] == b["receiptId"] and a["receiptId"].startswith("RCT-")
+    assert a["receiptId"] != c["receiptId"]
+
+
+def test_the_simulation_names_what_still_blocks_orders(execute):
+    _, b = receipt(execute)
+    assert b["stillBlocked"]["lines"] == b["after"]["lines"] - b["after"]["coveredLines"]
+    assert b["stillBlocked"]["byPart"] and all(p["lines"] > 0 for p in b["stillBlocked"]["byPart"])
+
+
+@pytest.mark.parametrize("kwargs,code,error", [
+    ({"item": "NOPE"}, 404, "item_not_found"),
+    ({"item": ""}, 400, "bad_request"),
+    ({"qty": 0}, 400, "bad_request"),
+    ({"qty": "lots"}, 400, "bad_request"),
+    ({"arrives": "tomorrow"}, 400, "bad_request"),
+    ({"expires": "2027-13-45"}, 400, "bad_request"),
+])
+def test_bad_receipts_are_refused_with_a_reason(execute, kwargs, code, error):
+    status, body = receipt(execute, **kwargs)
+    assert (status, body["error"]) == (code, error)
+    assert body["message"]
+
+
+# ------------------------------------------------------------------------------------ delay (real dataset)
+
+def test_nothing_is_lost_when_nothing_is_late(execute):
+    _, d = whatif.stress_delay(execute, AS_OF, CFG)
+    first = d["curve"][0]
+    assert first["delayDays"] == 0 and first["lostLines"] == 0 and first["lostValue"] == 0
+
+
+def test_the_loss_never_shrinks_as_the_delay_grows(execute):
+    _, d = whatif.stress_delay(execute, AS_OF, CFG)
+    lost = [c["lostLines"] for c in d["curve"]]
+    assert lost == sorted(lost) and lost[-1] > 0
+
+
+def test_a_delay_of_everyone_breaks_orders_within_days(execute):
+    _, d = whatif.stress_delay(execute, AS_OF, CFG)
+    assert d["scope"]["supplier"] is None and d["scope"]["name"] == "All suppliers"
+    assert d["firstBreakDays"] is not None and d["firstBreakDays"] <= 3
+    broken = next(c for c in d["curve"] if c["delayDays"] == d["firstBreakDays"])
+    assert broken["lostOrders"] > 0 and broken["broken"]
+
+
+def test_one_late_supplier_is_absorbed_when_the_others_make_the_same_parts(execute):
+    _, d = whatif.stress_delay(execute, AS_OF, CFG, supplier="SUP-0001")
+    assert d["scope"] == {"supplier": "SUP-0001", "name": "North Pole Confections"}
+    assert d["firstBreakDays"] is None
+    assert {o["supplier"] for o in d["overview"]} >= {"SUP-0001", "SUP-0005"}
+    assert all(o["shipmentsOnTheRoad"] > 0 for o in d["overview"])
+
+
+def test_the_baseline_matches_the_zero_delay_point(execute):
+    _, d = whatif.stress_delay(execute, AS_OF, CFG)
+    assert d["curve"][0]["coveredLines"] == d["baseline"]["coveredLines"]
+
+
+def test_an_unknown_supplier_is_a_404(execute):
+    code, body = whatif.stress_delay(execute, AS_OF, CFG, supplier="NOPE")
+    assert (code, body["error"]) == (404, "supplier_not_found")
+
+
+def test_delays_move_only_the_shipments_asked_for():
+    entries = [{"part": "P", "from": date(2026, 12, 12), "supplier": "A"}, {"part": "P", "from": date(2026, 12, 12), "supplier": "B"}]
+    only_a = whatif.delayed(entries, "A", 3)
+    assert [e["from"].day for e in only_a] == [15, 12]
+    assert [e["from"].day for e in whatif.delayed(entries, None, 2)] == [14, 14]
+    assert entries[0]["from"].day == 12   # the input is untouched

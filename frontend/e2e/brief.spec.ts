@@ -16,8 +16,9 @@ test.describe("Monday brief", () => {
     await expect(page.getByText("83%").first()).toBeVisible();
   });
 
-  test("puts the supplier calls first, with a number to dial", async ({ page }) => {
+  test("lists the supplier calls, each with a number to dial", async ({ page }) => {
     await open(page);
+    await page.getByRole("button", { name: /Show all/ }).click();
     const first = page.getByRole("listitem").filter({ hasText: "Call Golden Oven Bakery" });
     await expect(first).toBeVisible();
     await expect(first.getByRole("link", { name: /Call/ })).toHaveAttribute("href", "tel:717-555-0142");
@@ -32,6 +33,7 @@ test.describe("Monday brief", () => {
 
   test("Monday morning is inside the storm", async ({ page }) => {
     await open(page, "/", MONDAY);
+    await page.getByRole("button", { name: /Show all/ }).click();
     await expect(page.getByText(/Damp air now: 96% peak/)).toBeVisible();
   });
 

@@ -12,7 +12,9 @@ const LINKS = [
   { to: "/lots", label: "Next lot", icon: Icon.Box },
   { to: "/humidity", label: "Humidity", icon: Icon.Drop },
   { to: "/orders", label: "Orders and revenue", icon: Icon.Chart },
+  { to: "/whatif", label: "What if", icon: Icon.Sliders },
   { to: "/issues", label: "Issues", icon: Icon.Flag },
+  { to: "/production", label: "Production errors", icon: Icon.Pulse },
   { to: "/api", label: "API", icon: Icon.Code },
 ];
 

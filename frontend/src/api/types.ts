@@ -92,6 +92,7 @@ export interface Spell {
 
 export interface Action {
   id: string; kind: string; priority: number; title: string; detail: string; who: Contact | null; route: string;
+  valueAtRisk: number; valueBasis: string; issueUid: string; issueStatus: string | null;
 }
 
 export interface IssueRow { uid: string; description: string; severity: number; urgency: number; status: string; category: string | null; source: string | null; data: string | null }
@@ -142,3 +143,44 @@ export interface Kpi {
 export interface RefreshResult { asOf: string; spells: number; created: number; updated: number; closed: number; source: string; readings: number; error?: string }
 
 export interface ApiError { error: string; message: string }
+
+export interface PlanTotals {
+  lines: number; coveredLines: number; orders: number; coveredOrders: number; baskets: number; coveredBaskets: number;
+  value: number; coveredValue: number;
+}
+export interface PlanChange { order: string; customer: string; basket: string; quantity: number; shipBy: string; value: number }
+
+export interface ReceiptSim {
+  asOf: string; item: ItemInfo; policy: { minShelfDays: number; horizonDays: number; includeInbound: boolean };
+  receipt: { item: string; quantity: number; arrives: string; expires: string };
+  verdict: { usable: boolean; boundary: boolean; usableFrom: string | null; usableUntil: string | null; reason: string };
+  usedUnits: number; unusedUnits: number; before: PlanTotals; after: PlanTotals;
+  gain: { orders: number; lines: number; value: number };
+  gained: PlanChange[]; gainedCount: number; lost: PlanChange[]; lostCount: number;
+  stillBlocked: { lines: number; byPart: { item: string; lines: number }[] };
+  receiptId: string; note: string; error?: string; message?: string;
+}
+
+export interface DelayPoint {
+  delayDays: number; coveredLines: number; coveredValue: number; coveredBaskets: number;
+  lostLines: number; lostValue: number; lostOrders: number; broken: PlanChange[];
+}
+export interface DelaySim {
+  asOf: string; policy: { minShelfDays: number; horizonDays: number }; baseline: PlanTotals; delays: number[];
+  overview: { supplier: string; name: string; shipmentsOnTheRoad: number; unitsOnTheRoad: number; lostLinesAtMax: number; lostValueAtMax: number; firstBreakDays: number | null }[];
+  scope: { supplier: string | null; name: string }; firstBreakDays: number | null; curve: DelayPoint[];
+  error?: string; message?: string;
+}
+
+export interface ProductionItem {
+  name: string; className: string; enabled: number | boolean; category: string; errors: number; warnings: number; alerts: number;
+  failedMessages: number; lastEvent: string; lastText: string;
+}
+export interface ProductionStats {
+  hours: number; bucket: "hour" | "day"; serverTime: string; truncated: boolean; note: string; problems: string[];
+  production: { name: string; state: string };
+  totals: { errors: number; warnings: number; alerts: number; asserts: number; failedMessages: number; logged: number };
+  buckets: { t: string; errors: number; warnings: number; alerts: number }[];
+  items: ProductionItem[];
+  messages: { type: string; text: string; count: number; last: string }[];
+}

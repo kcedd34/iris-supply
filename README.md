@@ -8,20 +8,26 @@
 - **Supplier KPI:** on-time delivery by supplier from purchase orders and supply shipments, as an SCO analytics cube and Business KPI.
 - **Next-expiring lot API:** `GET /api/rushdesk/v1/items/{id}/next-lot` returns the in-stock lot that expires next, skipping expired lots and lots inside the three-week shipping window.
 - **Humidity alerts:** hourly weather for the warehouse is ingested through the SCO production, and every damp spell becomes an SCO issue that names the lots to move.
-- **Warehouse dashboard:** a web interface for Sam, plus an InterSystems IRIS BI dashboard over the SCO cubes.
+- **Warehouse dashboard:** a web interface for Sam, plus an InterSystems IRIS BI dashboard over the SCO cubes. Today's list is ranked by the money at stake, and an item can be marked done, which closes its SCO issue.
+- **What if:** test a receipt (does it ship, and which orders does it free?) or a late supplier (how many days before orders break?) before deciding. Nothing is written to SCO.
+- **Production errors:** errors, warnings and alerts of the SCO production by host and over time, also as an IRIS BI widget.
 - Works offline: if the weather service cannot be reached, a recorded series of real hourly readings is used.
 
 ![The Monday brief](docs-assets/brief.png)
 
+![What if: a receipt arrives](docs-assets/what-if.png)
+
 ## For judges: two minutes
 
 1. Open the demo: **http://109.123.244.170/** (no login). Video: **{{VIDEO_URL}}**.
-2. The **Monday brief** opens with the to-do list. The first two items are the suppliers to call, with names and phone numbers.
+2. The **Monday brief** opens with the to-do list, biggest money at stake first. Press **Mark done** on an item and its SCO issue closes; **Reopen** undoes it.
 3. Open **Next lot**. The packer gets `LOT-111F92EF` for the cookies, with the aisle and bay. The line under it counts the five lots it skipped because they expire inside three weeks.
 4. Press **Monday Dec 14, 08:00** at the top. The brief now says the air is damp right now: a 37-hour storm with a 96% peak.
 5. Open **Humidity**, press **Show lots at risk** on a spell, then **Refresh weather**. The refresh runs the SCO production and reports which issues it created, refreshed or closed.
 6. Open **Issues**. The same alerts are in SCO Issue Management.
-7. Press `Ctrl K` anywhere to jump to a supplier, an item or a page.
+7. Open **What if**. Press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held. On the second tab, delay the shipments and see after how many days orders break.
+8. Open **Production errors** for the errors and warnings of the SCO production, by host and over time.
+9. Press `Ctrl K` anywhere to jump to a supplier, an item or a page.
 
 ## Run it
 
@@ -58,7 +64,7 @@ curl -s "http://localhost:8080/api/rushdesk/v1/items/PART003/next-lot?asOf=2026-
 | **1. Supplier performance KPI** | On time means the goods reached the dock on or before the purchase order's requested delivery date. Prairie Crunch Snacks (60%) and Golden Oven Bakery (64%) are late too often; the other four are at 90% or better. Each supplier has a contact, a weekly trend, the shipments still on the road and the orders not shipped yet. | Analytics Cube `SupplierDeliveryCube`, Business KPI `RushDeskSupplierOnTime` |
 | **2. Next-expiring lot API** | The in-stock lot that expires next, skipping expired lots, empty lots and lots that expire within 21 days. Also lists every lot with its verdict, and builds a pick list for a basket from its bill of materials. | SCO inventory data (`SC_Data.ProductInventory`), IRIS REST API |
 | **3. Humidity alerts** | Hourly humidity for the warehouse coordinates from Open-Meteo, stored as SCO data. A spell of 6 or more hours at 80% or above raises an issue. The issue says which lots are at risk, because the zone each lot sits in decides how damp its air gets. | Data Integration (production items), Analytics Cube `WarehouseHumidityCube`, Business KPI `RushDeskDampHoursAhead`, Issue Management |
-| **4. Warehouse dashboard** | The Monday brief, suppliers, next lot, humidity, orders and revenue, issues. Late store orders, revenue by product, share of expiring stock and the three functions above. A second dashboard lives in IRIS BI. | Analytics Cube, Business KPI, Dashboard |
+| **4. Warehouse dashboard** | The Monday brief, suppliers, next lot, humidity, orders and revenue, what-if, issues, production errors. Late store orders, revenue by product, share of expiring stock and the three functions above. Today's list shows the dollars at stake and closes SCO issues. A second dashboard lives in IRIS BI. | Analytics Cube, Business KPI, Dashboard, Issue Management |
 
 How the rules are applied is in [DETAILS.md](DETAILS.md).
 
@@ -72,7 +78,7 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Docker Container Usage | 2 | Claimed | `Dockerfile`, `docker-compose.yml`; commands above |
 | IPM Package Deployment | 2 | Package ready, publish pending | `module.xml`. `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. After publishing: `zpm "install rushdesk"`, then `curl localhost:52773/api/rushdesk/v1/health` |
 | Online Demo | 2 | Claimed | http://109.123.244.170/ (app) and http://109.123.244.170:8088/ (Superset), no credentials needed |
-| Implement an InterSystems Community Idea | 4 | {{IDEA_STATUS}} | |
+| Implement an InterSystems Community Idea | 4 | Claimed | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772), an error statistics visualizer for the production: the **Production errors** page (`/rushdesk/#/production`), `GET /api/rushdesk/v1/production`, and the KPI `RushDesk Production Errors` on the IRIS BI dashboard |
 | Find a Bug in Supply Chain Orchestrator | up to 3 | {{BUG_STATUS}} | |
 | Complete the Survey | 1 | {{SURVEY_STATUS}} | |
 | First Article on Developer Community | 2 | {{ARTICLE1_STATUS}} | |
@@ -100,10 +106,10 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 
 | Suite | Command | Count |
 |---|---|---|
-| Python (business rules, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 74 |
-| ObjectScript (installed system: API, KPIs, issues, production) | `scripts/test-objectscript.sh` | 7 classes |
-| Interface components | `cd frontend && npm test` | 38 |
-| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 73 |
+| Python (business rules, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 120 |
+| ObjectScript (installed system: API, KPIs, issues, production) | `scripts/test-objectscript.sh` | 10 classes |
+| Interface components | `cd frontend && npm test` | 52 |
+| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 101 |
 
 ## Repository
 

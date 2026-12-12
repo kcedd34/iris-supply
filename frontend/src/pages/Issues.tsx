@@ -1,4 +1,4 @@
-import { useIssues } from "../api/hooks";
+import { useIssueActions, useIssues } from "../api/hooks";
 import { dayTime } from "../lib/format";
 import { Callout, Card, CardHead, Chip, Empty, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
 
@@ -17,6 +17,7 @@ function detail(data: string | null): string | null {
 
 export function IssuesPage() {
   const { data, isError, error, refetch } = useIssues();
+  const issue = useIssueActions();
   if (isError) return <ErrorBox error={error} retry={() => refetch()} />;
   if (!data) return <Skeleton height={300} />;
   return (
@@ -40,7 +41,10 @@ export function IssuesPage() {
                     <div className="small muted">{detail(i.data) ?? i.category}</div>
                     <div className="small muted"><code>{i.uid}</code>{i.source ? ` · ${i.source}` : ""}</div>
                   </div>
-                  <div className="row"><Chip kind={band(i.severity)}>{band(i.severity)}</Chip><Chip kind="info">urgency {i.urgency}</Chip></div>
+                  <div className="row">
+                    <Chip kind={band(i.severity)}>{band(i.severity)}</Chip><Chip kind="info">urgency {i.urgency}</Chip>
+                    {/^(HUM|RD)-/.test(i.uid) && <button className="btn btn-sm" disabled={issue.close.isPending} onClick={() => issue.close.mutate(i.uid)}>Mark done</button>}
+                  </div>
                 </li>
               ))}
             </ul>

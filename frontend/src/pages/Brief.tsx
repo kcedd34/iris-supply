@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useBrief, useHumidity } from "../api/hooks";
+import { useBrief, useHumidity, useIssueActions } from "../api/hooks";
 import type { Action, Brief as BriefData } from "../api/types";
 import { HumidityChart } from "../charts/HumidityChart";
 import { count, dayTime, hoursText, money, parseStamp, pct, plural } from "../lib/format";
@@ -33,15 +33,22 @@ export function headline(data: BriefData): string {
 }
 
 function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p: string, e?: Record<string, string | undefined>) => string }) {
+  const { asOf } = useAsOf();
+  const issue = useIssueActions(asOf);
   const [path, search] = action.route.split("?");
   const extra = Object.fromEntries(new URLSearchParams(search ?? ""));
+  const done = action.issueStatus === "closed";
+  const busy = issue.track.isPending || issue.close.isPending || issue.reopen.isPending;
+  const failed = issue.track.error ?? issue.close.error ?? issue.reopen.error;
+  const markDone = () => (action.issueStatus === "open" ? issue.close.mutate(action.issueUid) : issue.track.mutate(action.id, { onSuccess: (r) => issue.close.mutate(r.uid) }));
   return (
-    <li className={`card todo-item p${action.priority}`}>
-      <span className="todo-rank" aria-hidden="true">{rank}</span>
+    <li className={`card todo-item p${action.priority}${done ? " done" : ""}`} data-testid="action" data-done={done}>
+      <span className="todo-rank" aria-hidden="true">{done ? "✓" : rank}</span>
       <div>
         <div className="todo-kind">{KIND_LABEL[action.kind] ?? action.kind}</div>
         <div className="todo-title">{action.title}</div>
         <p className="todo-detail">{action.detail}</p>
+        {action.valueAtRisk > 0 && <div className="todo-value" title={action.valueBasis}><strong>{money(action.valueAtRisk)}</strong> at stake <span className="muted">· {action.valueBasis}</span></div>}
         {action.who && (
           <div className="who">
             <span><strong>{action.who.name}</strong>, {action.who.role}</span>
@@ -49,12 +56,18 @@ function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p
             <a href={`mailto:${action.who.email}`}>{action.who.email}</a>
           </div>
         )}
+        {failed && <p className="small" role="alert" style={{ color: "var(--accent)" }}>{failed.message}</p>}
       </div>
       <div className="todo-actions">
-        {action.who && (
+        {action.who && !done && (
           <a className="btn btn-primary btn-sm" href={`tel:${action.who.phone}`}>
             <Icon.Phone /> Call
           </a>
+        )}
+        {done ? (
+          <button className="btn btn-sm" disabled={busy} onClick={() => issue.reopen.mutate(action.issueUid)}>Reopen</button>
+        ) : (
+          <button className="btn btn-sm" disabled={busy} onClick={markDone} title="Closes the matching issue in SCO Issue Management">Mark done</button>
         )}
         <Link className="btn btn-sm" to={to(path, extra)}>Open</Link>
       </div>

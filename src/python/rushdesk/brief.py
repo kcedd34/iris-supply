@@ -69,7 +69,7 @@ def suppliers(execute: Callable[..., Iterable], as_of: str, cfg: dict) -> list[d
             recent[sid][1] += int(on_time or 0)
     contacts = {r[0]: {"name": r[1], "role": r[2], "phone": r[3], "email": r[4]}
                 for r in _rows(execute, "SELECT supplierId, contactName, contactRole, phone, email FROM SC_Data.SupplierContact")}
-    in_flight = defaultdict(lambda: {"shipments": 0, "projectedLate": 0, "value": 0.0, "worstDays": 0})
+    in_flight = defaultdict(lambda: {"shipments": 0, "projectedLate": 0, "value": 0.0, "lateValue": 0.0, "worstDays": 0})
     for sid, eta, requested, value in _rows(
             execute,
             "SELECT s.supplierId, s.estimatedTimeOfArrival, po.requestedDeliveryDate, po.orderValue "
@@ -82,6 +82,7 @@ def suppliers(execute: Callable[..., Iterable], as_of: str, cfg: dict) -> list[d
         late_by = (expected - day_of(requested)).days if requested else 0
         if late_by > 0:
             row["projectedLate"] += 1
+            row["lateValue"] += float(value or 0)
             row["worstDays"] = max(row["worstDays"], late_by)
     waiting = defaultdict(lambda: {"orders": 0, "value": 0.0, "nextShipBy": None})
     for sid, ship_by, value in _rows(
@@ -110,7 +111,8 @@ def suppliers(execute: Callable[..., Iterable], as_of: str, cfg: dict) -> list[d
             "recentDeliveries": r_n, "recentOnTimePct": recent_pct,
             "trend": None if pct is None or recent_pct is None else round(recent_pct - pct, 1),
             "inTransit": {"shipments": flight["shipments"], "projectedLate": flight["projectedLate"],
-                          "value": round(flight["value"], 2), "worstDays": flight["worstDays"]},
+                          "value": round(flight["value"], 2), "lateValue": round(flight["lateValue"], 2),
+                          "worstDays": flight["worstDays"]},
             "notShipped": {"orders": queue["orders"], "value": round(queue["value"], 2),
                            "nextShipBy": queue["nextShipBy"].isoformat() if queue["nextShipBy"] else None},
             "contact": contacts.get(sid),
@@ -357,8 +359,23 @@ def issues(execute: Callable[..., Iterable], limit: int = 30) -> dict:
 
 # ------------------------------------------------------------------------------------------------ actions
 
-def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity: list[dict], sales_info: dict) -> list[dict]:
-    """The ranked to-do list: each entry says who to call or what to move, and why now."""
+def unit_costs(execute: Callable[..., Iterable]) -> dict[str, float]:
+    """The average purchase price per unit of each part, used to put a dollar figure on stock at risk."""
+    return {part: float(value or 0) / float(qty) for part, value, qty in _rows(
+        execute, "SELECT productId, SUM(value), SUM(quantity) FROM SC_Data.PurchaseOrderLine GROUP BY productId")
+        if qty}
+
+
+def issue_states(execute: Callable[..., Iterable]) -> dict[str, str]:
+    """uid -> status of every issue, so an action knows whether it is already tracked or done."""
+    return {r[0]: (r[1] or "open") for r in _rows(execute, "SELECT uid, status FROM SC_Data.Issue")}
+
+
+
+def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity: list[dict], sales_info: dict,
+            costs: dict | None = None, states: dict | None = None) -> list[dict]:
+    """The to-do list, biggest money at stake first. Each entry says who to call or what to move, and why now."""
+    costs, states = costs or {}, states or {}
     todo = []
     for s in supplier_rows:
         if s["status"] == "poor" or (s["status"] == "watch" and s["inTransit"]["projectedLate"]):
@@ -370,7 +387,8 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
                           f"{_plural(flight['shipments'], 'shipment')} on the road, {flight['projectedLate']} projected late"
                           + (f" (up to {_plural(flight['worstDays'], 'day')})." if flight["worstDays"] else ".")
                           + f" {_plural(s['notShipped']['orders'], 'order')} not shipped yet.",
-                "who": s["contact"], "route": f"/suppliers/{s['id']}"})
+                "who": s["contact"], "route": f"/suppliers/{s['id']}",
+                "valueAtRisk": flight["lateValue"], "valueBasis": "Purchase orders on the road that are projected late"})
     by_id = {s["id"]: s for s in supplier_rows}
     parts = {p["item"]: p for p in readiness["parts"]}
     for b in readiness["baskets"]:
@@ -389,7 +407,8 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
             "detail": f"{b['limitingName']} is the limit: {part.get('onHand', 0):.0f} on hand against "
                       f"{part.get('demand', 0):.0f} needed in {readiness['horizonDays']} days. "
                       f"${b['revenueAtRisk']:,.0f} of orders depend on it." + waiting,
-            "who": source["contact"] if source else None, "route": f"/lots?item={b['limitingPart']}"})
+            "who": source["contact"] if source else None, "route": f"/lots?item={b['limitingPart']}",
+            "valueAtRisk": b["revenueAtRisk"], "valueBasis": "Store orders that depend on the missing part"})
     spells = [x for x in humidity if x["state"] == "active"][:1]
     upcoming = [x for x in humidity if x["state"] == "upcoming"]
     if upcoming:
@@ -399,20 +418,30 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
             "id": f"humidity-{spell['uid']}", "kind": "humidity", "priority": 1 if spell["severity"] == 1 else 2,
             "title": ("Damp air now" if spell["state"] == "active" else f"Damp air in {spell['startsInHours']} h")
                      + f": {spell['peak']:.0f}% peak for {spell['hours']} h",
-            "detail": spell["recommendation"], "who": None, "route": "/humidity"})
+            "detail": spell["recommendation"], "who": None, "route": "/humidity", "issueUid": spell["uid"],
+            "valueAtRisk": round(sum(l["quantity"] * costs.get(l["productId"], 0.0) for l in spell["lots"] if l["label"] == "High"), 2),
+            "valueBasis": "Purchase cost of the lots at high risk in this spell"})
     if expiring["expiredUnits"] > 0:
         todo.append({
             "id": "expired", "kind": "expired-stock", "priority": 2,
             "title": f"{expiring['expiredUnits']:.0f} units are already expired",
             "detail": "Pull them from the racks so they are not packed, and write them off.",
-            "who": None, "route": "/lots"})
+            "who": None, "route": "/lots",
+            "valueAtRisk": round(sum(r["expired"] * costs.get(r["item"], 0.0) for r in expiring["items"]), 2),
+            "valueBasis": "Purchase cost of the expired units"})
     if sales_info["promisedLate"]:
         todo.append({
             "id": "late-orders", "kind": "late-orders", "priority": 3,
             "title": f"{sales_info['promisedLate']} store orders are promised after the requested date",
             "detail": f"${sales_info['promisedLateValue']:,.0f} of orders, {sales_info['lateOverWeek']} of them a week or more late. Start with the oldest.",
-            "who": None, "route": "/orders"})
-    todo.sort(key=lambda t: (t["priority"], t["id"]))
+            "who": None, "route": "/orders",
+            "valueAtRisk": sales_info["promisedLateValue"], "valueBasis": "Store orders promised after the requested date"})
+    for t in todo:
+        t["issueUid"] = t.get("issueUid") or "RD-" + t["id"].upper()[:60]
+        t["issueStatus"] = states.get(t["issueUid"])
+        t["valueAtRisk"] = round(t.get("valueAtRisk") or 0.0, 2)
+    # Done items sink; the rest go by dollars at stake, then urgency.
+    todo.sort(key=lambda t: (t["issueStatus"] == "closed", -t["valueAtRisk"], t["priority"], t["id"]))
     return todo
 
 
@@ -425,7 +454,8 @@ def build(execute: Callable[..., Iterable], as_of: str, cfg: dict, humidity: lis
     iss = issues(execute)
     return {
         "asOf": as_of, "suppliers": sup, "readiness": ready, "expiring": exp, "sales": sale, "revenue": rev,
-        "issues": iss, "humidity": humidity, "actions": actions(sup, ready, exp, humidity, sale),
+        "issues": iss, "humidity": humidity,
+        "actions": actions(sup, ready, exp, humidity, sale, unit_costs(execute), issue_states(execute)),
         "totals": {"revenue": round(sum(r["revenue"] for r in rev), 2),
                    "openRevenue": round(sum(r["openRevenue"] for r in rev), 2)},
     }
