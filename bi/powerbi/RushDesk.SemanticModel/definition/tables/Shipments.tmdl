@@ -1,0 +1,102 @@
+table Shipments
+	lineageTag: d6e40416-cccb-4f02-b7ca-13ae87ec8bdd
+
+	measure 'On the road' = CALCULATE(COUNTROWS(Shipments), Shipments[OnTheRoad] = TRUE())
+		formatString: 0
+		lineageTag: 02e16a35-e3c1-404b-a010-431863bb4f3c
+
+	measure 'Late on the road' = CALCULATE(COUNTROWS(Shipments), Shipments[OnTheRoad] = TRUE(), Shipments[IsLate] = TRUE())
+		formatString: 0
+		lineageTag: f5b27eaf-2b6f-4ecf-8025-4329d0772478
+
+	measure 'Worst days late' = CALCULATE(MAX(Shipments[DaysLate]), Shipments[OnTheRoad] = TRUE(), Shipments[IsLate] = TRUE())
+		formatString: 0
+		lineageTag: 0e9abb22-e2bb-4a25-a05e-62d1ce30efd3
+
+	column uid
+		dataType: string
+		lineageTag: d7a7aebc-27a3-4f75-b1fa-51cfa7cecc4a
+		summarizeBy: none
+		sourceColumn: uid
+
+	column supplierId
+		dataType: string
+		lineageTag: 0ba94526-503c-4046-b093-dc388a0a1ce7
+		summarizeBy: none
+		sourceColumn: supplierId
+
+	column status
+		dataType: string
+		lineageTag: 54bc7687-eaf7-4ccf-a60d-3b05646d046a
+		summarizeBy: none
+		sourceColumn: status
+
+	column requestedTimeOfArrival
+		dataType: dateTime
+		lineageTag: affe4cca-7785-45e8-ac3a-5fa281ebac13
+		summarizeBy: none
+		sourceColumn: requestedTimeOfArrival
+		formatString: General Date
+
+	column estimatedTimeOfArrival
+		dataType: dateTime
+		lineageTag: e62b3a9e-2ec1-4c10-953a-0e446533a685
+		summarizeBy: none
+		sourceColumn: estimatedTimeOfArrival
+		formatString: General Date
+
+	column actualTimeOfArrival
+		dataType: dateTime
+		lineageTag: 7767d39e-1ac9-48a1-8e12-d5aeeeeed2e4
+		summarizeBy: none
+		sourceColumn: actualTimeOfArrival
+		formatString: General Date
+
+	column OnTheRoad
+		dataType: boolean
+		lineageTag: fa49555e-1c54-4048-98c4-9933c38570f1
+		summarizeBy: none
+		sourceColumn: OnTheRoad
+
+	column DaysLate
+		dataType: int64
+		lineageTag: f8c4aed0-4717-4c81-889f-bc490bdba028
+		summarizeBy: none
+		sourceColumn: DaysLate
+
+	column IsLate
+		dataType: boolean
+		lineageTag: 2be000d1-da16-4df1-a54d-2a0f6b79a8d8
+		summarizeBy: none
+		sourceColumn: IsLate
+
+	partition Shipments = m
+		mode: import
+		source =
+				let
+				    Url = BaseUrl & "/api/SC/scdata/v1/supplyshipments",
+				    Page = (i as number) as list =>
+				        Json.Document(Web.Contents(Url, [Query = [pageSize = "500", pageIndex = Text.From(i)], Headers = [Accept = "application/json"]])),
+				    Pages = List.Generate(
+				        () => [i = 0, rows = Page(0)],
+				        each List.Count([rows]) > 0,
+				        each [i = [i] + 1, rows = Page([i] + 1)],
+				        each [rows]),
+				    Fields = {"uid", "supplierId", "status", "requestedTimeOfArrival", "estimatedTimeOfArrival", "actualTimeOfArrival"},
+				    AsTable = Table.FromRecords(
+				        List.Transform(List.Combine(Pages), each Record.SelectFields(_, Fields, MissingField.UseNull))),
+				    Typed = Table.TransformColumnTypes(AsTable, {
+				        {"uid", type text}, {"supplierId", type text}, {"status", type text},
+				        {"requestedTimeOfArrival", type datetimezone}, {"estimatedTimeOfArrival", type datetimezone},
+				        {"actualTimeOfArrival", type datetimezone}}),
+				    OnTheRoad = Table.AddColumn(Typed, "OnTheRoad", each [actualTimeOfArrival] = null, type logical),
+				    DaysLate = Table.AddColumn(OnTheRoad, "DaysLate", each
+				        let
+				            arrival = if [actualTimeOfArrival] <> null then [actualTimeOfArrival] else [estimatedTimeOfArrival]
+				        in
+				            if arrival = null or [requestedTimeOfArrival] = null then null
+				            else Duration.Days(Date.From(arrival) - Date.From([requestedTimeOfArrival])),
+				        Int64.Type),
+				    IsLate = Table.AddColumn(DaysLate, "IsLate", each [DaysLate] <> null and [DaysLate] > 0, type logical)
+				in
+				    IsLate

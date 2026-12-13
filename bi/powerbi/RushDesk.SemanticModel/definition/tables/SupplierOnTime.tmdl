@@ -1,0 +1,44 @@
+table SupplierOnTime
+	lineageTag: 464f96de-dc33-4611-959e-a8a5e77f27b4
+
+	measure 'On-time %' = DIVIDE(SUM(SupplierOnTime[OnTimeDeliveries]), SUM(SupplierOnTime[Deliveries]))
+		formatString: 0.0%
+		lineageTag: 70e91f1c-9127-4b00-88c9-fed337f2e602
+
+	column Supplier
+		dataType: string
+		lineageTag: d198fe4d-61d1-43ac-9fc6-ef6c23022a2e
+		summarizeBy: none
+		sourceColumn: Supplier
+
+	column OnTimePct
+		dataType: double
+		lineageTag: 1d5fd9a3-f90a-480c-8ccd-901858a81988
+		summarizeBy: none
+		sourceColumn: OnTimePct
+
+	column OnTimeDeliveries
+		dataType: int64
+		lineageTag: 94574206-8c47-4824-a60e-8401b40e3bb0
+		summarizeBy: none
+		sourceColumn: OnTimeDeliveries
+
+	column Deliveries
+		dataType: int64
+		lineageTag: 475e99e5-7c90-4cef-bebe-afbefd67def6
+		summarizeBy: none
+		sourceColumn: Deliveries
+
+	partition SupplierOnTime = m
+		mode: import
+		source =
+				let
+				    Source = Json.Document(Web.Contents(BaseUrl & "/api/SC/scbi/v1/kpi/values/RushDeskSupplierOnTime",
+				        [Query = [expandDimension = "supplier"], Headers = [Accept = "application/json"]])),
+				    AsTable = Table.FromRecords(Source[values], {"label", "value", "details"}),
+				    Expanded = Table.ExpandRecordColumn(AsTable, "details", {"rawValue", "baseValue"}, {"OnTimeDeliveries", "Deliveries"}),
+				    Renamed = Table.RenameColumns(Expanded, {{"label", "Supplier"}, {"value", "OnTimePct"}}),
+				    Typed = Table.TransformColumnTypes(Renamed, {
+				        {"Supplier", type text}, {"OnTimePct", type number}, {"OnTimeDeliveries", Int64.Type}, {"Deliveries", Int64.Type}})
+				in
+				    Typed

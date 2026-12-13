@@ -1,0 +1,3 @@
+# Local Power BI state, not part of the project
+**/.pbi/
+**/*.abf

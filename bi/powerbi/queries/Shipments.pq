@@ -1,7 +1,7 @@
 // Every supply shipment, read page by page from the SCO Data API (pageIndex starts at 0).
 // OnTheRoad: no arrival recorded yet. DaysLate: arrival (or the estimate, while on the road) after the requested date.
 let
-    Url = "http://localhost:52773/api/SC/scdata/v1/supplyshipments",
+    Url = BaseUrl & "/api/SC/scdata/v1/supplyshipments",
     Page = (i as number) as list =>
         Json.Document(Web.Contents(Url, [Query = [pageSize = "500", pageIndex = Text.From(i)], Headers = [Accept = "application/json"]])),
     Pages = List.Generate(

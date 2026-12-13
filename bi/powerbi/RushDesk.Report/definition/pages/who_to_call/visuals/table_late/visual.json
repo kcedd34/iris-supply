@@ -1,0 +1,138 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "table_late",
+  "position": {
+    "x": 760,
+    "y": 150,
+    "z": 0,
+    "width": 500,
+    "height": 550,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Suppliers"
+                    }
+                  },
+                  "Property": "name"
+                }
+              },
+              "queryRef": "Suppliers.name",
+              "nativeQueryRef": "name",
+              "displayName": "Supplier"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LateShipments"
+                    }
+                  },
+                  "Property": "uid"
+                }
+              },
+              "queryRef": "LateShipments.uid",
+              "nativeQueryRef": "uid",
+              "displayName": "Shipment"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LateShipments"
+                    }
+                  },
+                  "Property": "requestedTimeOfArrival"
+                }
+              },
+              "queryRef": "LateShipments.requestedTimeOfArrival",
+              "nativeQueryRef": "requestedTimeOfArrival",
+              "displayName": "Requested"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LateShipments"
+                    }
+                  },
+                  "Property": "estimatedTimeOfArrival"
+                }
+              },
+              "queryRef": "LateShipments.estimatedTimeOfArrival",
+              "nativeQueryRef": "estimatedTimeOfArrival",
+              "displayName": "Estimated"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LateShipments"
+                    }
+                  },
+                  "Property": "DaysLate"
+                }
+              },
+              "queryRef": "LateShipments.DaysLate",
+              "nativeQueryRef": "DaysLate",
+              "displayName": "Days late"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "LateShipments"
+                  }
+                },
+                "Property": "DaysLate"
+              }
+            },
+            "direction": "Descending"
+          }
+        ]
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Shipments on the road that will arrive late'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

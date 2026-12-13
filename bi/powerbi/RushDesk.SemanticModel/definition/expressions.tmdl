@@ -1,0 +1,4 @@
+expression BaseUrl = "http://localhost:52773" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: d9d41cdb-5e1c-466c-ab83-d0d2b8217cb6
+
+	annotation PBI_ResultType = Text

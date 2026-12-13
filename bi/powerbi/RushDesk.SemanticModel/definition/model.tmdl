@@ -1,0 +1,13 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-US
+
+ref table Suppliers
+ref table Shipments
+ref table LateShipments
+ref table SupplierOnTime
+ref expression BaseUrl
+
+annotation PBI_QueryOrder = ["BaseUrl","Suppliers","Shipments","LateShipments","SupplierOnTime"]

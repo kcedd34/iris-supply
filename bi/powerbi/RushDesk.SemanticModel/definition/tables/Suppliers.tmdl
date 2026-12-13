@@ -1,0 +1,32 @@
+table Suppliers
+	lineageTag: 02df4492-05e6-4bef-88bf-4f63218243e6
+
+	column uid
+		dataType: string
+		lineageTag: 3621899e-4ac1-4e3d-be27-f66c99e6a05d
+		summarizeBy: none
+		sourceColumn: uid
+
+	column name
+		dataType: string
+		lineageTag: 07145d0f-16e3-4eaf-b9e4-940beec99baa
+		summarizeBy: none
+		sourceColumn: name
+
+	column type
+		dataType: string
+		lineageTag: c5c21246-efc5-4b91-8a03-8ffed5cec713
+		summarizeBy: none
+		sourceColumn: type
+
+	partition Suppliers = m
+		mode: import
+		source =
+				let
+				    Source = Json.Document(Web.Contents(BaseUrl & "/api/SC/scdata/v1/suppliers",
+				        [Query = [pageSize = "500", pageIndex = "0"], Headers = [Accept = "application/json"]])),
+				    AsTable = Table.FromRecords(
+				        List.Transform(Source, each Record.SelectFields(_, {"uid", "name", "type"}, MissingField.UseNull))),
+				    Typed = Table.TransformColumnTypes(AsTable, {{"uid", type text}, {"name", type text}, {"type", type text}})
+				in
+				    Typed

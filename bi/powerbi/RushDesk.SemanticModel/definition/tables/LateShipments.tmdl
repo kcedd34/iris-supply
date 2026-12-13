@@ -1,0 +1,44 @@
+table LateShipments
+	lineageTag: 7c479ff7-08c3-4166-8a8e-ddf3a8092067
+
+	column uid
+		dataType: string
+		lineageTag: 15b69ea5-24f7-481e-bb76-af52a8fdda1a
+		summarizeBy: none
+		sourceColumn: uid
+
+	column supplierId
+		dataType: string
+		lineageTag: 8ec791b2-1e8e-406d-8eb0-f86c96906638
+		summarizeBy: none
+		sourceColumn: supplierId
+
+	column requestedTimeOfArrival
+		dataType: dateTime
+		lineageTag: da8c6519-25f1-4c7e-b16a-7fe5008e1f06
+		summarizeBy: none
+		sourceColumn: requestedTimeOfArrival
+		formatString: General Date
+
+	column estimatedTimeOfArrival
+		dataType: dateTime
+		lineageTag: b2ff4ea7-c51f-4ac7-b37d-6040ef48d714
+		summarizeBy: none
+		sourceColumn: estimatedTimeOfArrival
+		formatString: General Date
+
+	column DaysLate
+		dataType: int64
+		lineageTag: f7bf6474-9b1f-442e-824c-71e04304035f
+		summarizeBy: none
+		sourceColumn: DaysLate
+
+	partition LateShipments = m
+		mode: import
+		source =
+				let
+				    Source = Shipments,
+				    Late = Table.SelectRows(Source, each [OnTheRoad] = true and [IsLate] = true),
+				    Slim = Table.SelectColumns(Late, {"uid", "supplierId", "requestedTimeOfArrival", "estimatedTimeOfArrival", "DaysLate"})
+				in
+				    Slim

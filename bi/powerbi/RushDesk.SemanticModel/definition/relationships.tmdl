@@ -1,0 +1,12 @@
+relationship 0b8c0c04-3a24-46c7-ae4f-740fa4a919c8
+	fromColumn: Shipments.supplierId
+	toColumn: Suppliers.uid
+
+relationship a4d3dbec-5007-4f0d-aee2-f55adfa04216
+	fromColumn: LateShipments.supplierId
+	toColumn: Suppliers.uid
+
+relationship fcd5b170-6ac2-4c7a-951e-2a957085f41e
+	fromColumn: SupplierOnTime.Supplier
+	toColumn: Suppliers.name
+
