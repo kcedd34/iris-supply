@@ -8,7 +8,7 @@ const out = join(dirname(fileURLToPath(import.meta.url)), "..", "docs-assets");
 const browser = await chromium.launch();
 
 async function shot(name, route, { scheme = "light", viewport = { width: 1440, height: 900 }, device, full = true } = {}) {
-  const ctx = await browser.newContext({ ...(device ?? {}), viewport: device ? undefined : viewport, colorScheme: scheme });
+  const ctx = await browser.newContext(device ? { ...device, colorScheme: scheme } : { viewport, colorScheme: scheme });
   const page = await ctx.newPage();
   await page.goto(`${base}/rushdesk/#${route}`, { waitUntil: "networkidle" });
   await page.waitForTimeout(700);
