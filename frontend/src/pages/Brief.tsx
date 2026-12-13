@@ -43,13 +43,14 @@ function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p
   const failed = issue.track.error ?? issue.close.error ?? issue.reopen.error;
   const markDone = () => (action.issueStatus === "open" ? issue.close.mutate(action.issueUid) : issue.track.mutate(action.id, { onSuccess: (r) => issue.close.mutate(r.uid) }));
   return (
-    <li className={`card todo-item p${action.priority}${done ? " done" : ""}`} data-testid="action" data-done={done}>
-      <span className="todo-rank" aria-hidden="true">{done ? "✓" : rank}</span>
-      <div>
-        <div className="todo-kind">{KIND_LABEL[action.kind] ?? action.kind}</div>
-        <div className="todo-title">{action.title}</div>
-        <p className="todo-detail">{action.detail}</p>
-        {action.valueAtRisk > 0 && <div className="todo-value" title={action.valueBasis}><strong>{money(action.valueAtRisk)}</strong> at stake <span className="muted">· {action.valueBasis}</span></div>}
+    <li className={`ticket p${action.priority}${done ? " done" : ""}`} data-testid="action" data-done={done}>
+      <div className="ticket-stub" aria-hidden="true">
+        <span className="ticket-rank">{done ? "✓" : rank}</span>
+      </div>
+      <div className="ticket-main">
+        <div className="ticket-kind">{KIND_LABEL[action.kind] ?? action.kind}</div>
+        <div className="ticket-title">{action.title}</div>
+        <p className="ticket-detail">{action.detail}</p>
         {action.who && (
           <div className="who">
             <span><strong>{action.who.name}</strong>, {action.who.role}</span>
@@ -59,18 +60,28 @@ function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p
         )}
         {failed && <p className="small" role="alert" style={{ color: "var(--accent)" }}>{failed.message}</p>}
       </div>
-      <div className="todo-actions">
-        {action.who && !done && (
-          <a className="btn btn-primary btn-sm" href={`tel:${action.who.phone}`}>
-            <Icon.Phone /> Call
-          </a>
-        )}
-        {done ? (
-          <button className="btn btn-sm" disabled={busy} onClick={() => issue.reopen.mutate(action.issueUid)}>Reopen</button>
-        ) : (
-          <button className="btn btn-sm" disabled={busy} onClick={markDone} title="Closes the matching issue in SCO Issue Management">Mark done</button>
-        )}
-        <Link className="btn btn-sm" to={to(path, extra)}>Open</Link>
+      <div className="ticket-side">
+        {done && <span className="stamp" aria-hidden="true">Done</span>}
+        {action.valueAtRisk > 0 ? (
+          <div className="ticket-value" title={action.valueBasis}>
+            <span className="ticket-money">{money(action.valueAtRisk)}</span>
+            <span className="small"><strong>at stake</strong></span>
+            <span className="ticket-basis">{action.valueBasis}</span>
+          </div>
+        ) : <span className="ticket-none">No dollar value</span>}
+        <div className="ticket-actions">
+          {action.who && !done && (
+            <a className="btn btn-primary btn-sm" href={`tel:${action.who.phone}`}>
+              <Icon.Phone /> Call
+            </a>
+          )}
+          {done ? (
+            <button className="btn btn-sm" disabled={busy} onClick={() => issue.reopen.mutate(action.issueUid)}>Reopen</button>
+          ) : (
+            <button className="btn btn-sm" disabled={busy} onClick={markDone} title="Closes the matching issue in SCO Issue Management">Mark done</button>
+          )}
+          <Link className="btn btn-sm" to={to(path, extra)}>Open</Link>
+        </div>
       </div>
     </li>
   );

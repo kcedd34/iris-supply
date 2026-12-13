@@ -22,7 +22,7 @@ function Detail({ id }: { id: string }) {
       <div className="card-pad stack" style={{ gap: 18 }}>
         <div className="row spread">
           <div>
-            <h2 style={{ fontSize: "1.3rem", fontFamily: "var(--font-display)" }}>{data.name}</h2>
+            <h2 style={{ fontSize: "1.6rem" }}>{data.name}</h2>
             <p className="muted small">{data.id}, {data.tier} supplier</p>
           </div>
           <StatusChip status={data.status} />

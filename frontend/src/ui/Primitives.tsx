@@ -29,9 +29,9 @@ export function Stat({ label, value, note, tone = "none", to }: { label: string;
     </>
   );
   return to ? (
-    <Link to={to} className={`card stat tone-${tone}`}>{body}</Link>
+    <Link to={to} className={`stat tone-${tone}`}>{body}</Link>
   ) : (
-    <div className={`card stat tone-${tone}`}>{body}</div>
+    <div className={`stat tone-${tone}`}>{body}</div>
   );
 }
 

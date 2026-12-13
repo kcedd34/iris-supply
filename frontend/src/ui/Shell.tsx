@@ -30,7 +30,7 @@ export function Shell() {
       <a className="skip" href="#main">Skip to content</a>
       <aside className="side">
         <Link to={to("/")} className="brand" aria-label="RushDesk home">
-          <span className="brand-mark" aria-hidden="true">R</span>
+          <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><g transform="rotate(-7 16 17)"><path d="M10.5 2h11l5.5 5.5V28a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 5 28V7.5L10.5 2Z" fill="#FFC629"/><circle cx="16" cy="8" r="2.1" fill="#0F1E2E"/><path d="M0 0v-12h7.2c2.9 0 4.6 1.5 4.6 3.9 0 1.9-1.1 3.2-3 3.7L12.5 0H9.3L5.7-4.2H3V0H0Zm3-6.6h4c1.3 0 2-.5 2-1.5s-.7-1.5-2-1.5H3v3Z" transform="translate(10.2 25.4) scale(1.12)" fill="#0F1E2E"/></g></svg>
           <span className="brand-name">RushDesk<span className="brand-sub">CrunchCo warehouse</span></span>
         </Link>
         <nav className="nav" aria-label="Main">

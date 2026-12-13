@@ -49,9 +49,9 @@ test.describe("Monday brief", () => {
 
   test("shows all actions on request", async ({ page }) => {
     await open(page);
-    const before = await page.getByRole("list").filter({ has: page.locator(".todo-item") }).locator(".todo-item").count();
+    const before = await page.getByRole("list").filter({ has: page.locator(".ticket") }).locator(".ticket").count();
     await page.getByRole("button", { name: /Show all/ }).click();
-    const after = await page.locator(".todo-item").count();
+    const after = await page.locator(".ticket").count();
     expect(after).toBeGreaterThan(before);
   });
 

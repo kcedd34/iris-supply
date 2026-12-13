@@ -16,11 +16,11 @@ test.describe("Today's list", () => {
   test("is ordered by the money at stake and says what each figure covers", async ({ page }) => {
     await open(page);
     await page.getByRole("button", { name: /Show all/ }).click();
-    const amounts = await page.locator("[data-done=false] .todo-value strong").allTextContents();
+    const amounts = await page.locator("[data-done=false] .ticket-money").allTextContents();
     const values = amounts.map((t) => Number(t.replace(/[$,]/g, "")));
     expect(values.length).toBeGreaterThan(3);
     expect(values).toEqual([...values].sort((a, b) => b - a));
-    await expect(page.locator(".todo-value").first()).toContainText("at stake");
+    await expect(page.locator(".ticket-value").first()).toContainText("at stake");
   });
 
   test("marking an action done closes its issue in SCO and moves it to the bottom", async ({ page, request }) => {
