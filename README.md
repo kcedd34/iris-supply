@@ -80,7 +80,7 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Implement an InterSystems Community Idea (4) | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772), status *Community Opportunity*: an error statistics visualizer for the production. For Sam it answers "is the data behind this brief healthy?": the **Production errors** page (`/rushdesk/#/production`) shows errors, warnings and alerts per host, over time, and the most repeated messages. Also `GET /api/rushdesk/v1/production` and the KPI `RushDesk Production Errors` on the IRIS BI dashboard. | + |
 | Find a Bug in Supply Chain Orchestrator (up to 3) | [sco-bug-reports #63](https://github.com/intersystems-community/sco-bug-reports/issues/63) and [#64](https://github.com/intersystems-community/sco-bug-reports/issues/64), each with steps to reproduce on a clean container | + |
 | IPM Package Deployment (2) | {{IPM_STATUS}} | |
-| Business Intelligence Visualization (3) | Not claimed. The contest accepts Power BI or Tableau only. `bi/` holds an Apache Superset dashboard as an extra: <http://109.123.244.170:8088/superset/dashboard/supplier-call-list/> | |
+| Business Intelligence Visualization (3) | Power BI report on SCO data (KPI API and Data API): [`bi/powerbi/`](bi/powerbi/README.md). {{PBI_STATUS}} Apache Superset in `bi/` stays as an extra: <http://109.123.244.170:8088/superset/dashboard/supplier-call-list/> | |
 | Complete the Survey (1) | {{SURVEY_STATUS}} | |
 | First Article on Developer Community (2) | {{ARTICLE1_STATUS}} | |
 | Second Article on Developer Community (1) | {{ARTICLE2_STATUS}} | |

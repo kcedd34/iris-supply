@@ -1,0 +1,7 @@
+On the road = CALCULATE(COUNTROWS(Shipments), Shipments[OnTheRoad] = TRUE())
+
+Late on the road = CALCULATE(COUNTROWS(Shipments), Shipments[OnTheRoad] = TRUE(), Shipments[IsLate] = TRUE())
+
+Worst days late = CALCULATE(MAX(Shipments[DaysLate]), Shipments[OnTheRoad] = TRUE(), Shipments[IsLate] = TRUE())
+
+On-time % = DIVIDE(SUM(SupplierOnTime[OnTimeDeliveries]), SUM(SupplierOnTime[Deliveries]))
