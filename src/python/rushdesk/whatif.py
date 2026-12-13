@@ -79,7 +79,8 @@ def inbound_entries(execute, now: date) -> list[dict]:
             "WHERE s.actualTimeOfArrival IS NULL"):
         arrive = brief.day_of(eta)
         out.append({"part": part, "label": f"Shipment {ship[:8]}", "left": float(qty or 0),
-                    "from": max(arrive, now) if arrive else now, "expires": None, "source": "inbound", "supplier": supplier})
+                    "from": max(arrive, now) if arrive else now, "expires": None, "source": "inbound", "supplier": supplier,
+                    "eta": arrive})
     return out
 
 
@@ -293,3 +294,135 @@ def stress_delay(execute: Callable[..., Iterable], as_of: str, cfg: dict, suppli
                  "baseline": totals(baseline), "delays": list(delays), "overview": overview,
                  "scope": {"supplier": supplier, "name": names[supplier] if supplier else "All suppliers"},
                  "firstBreakDays": _first_break(curve), "curve": curve}
+
+
+# ------------------------------------------------------------------------------------------------ shortage
+
+MAX_PARTS = 8
+MAX_SOURCES = 4
+
+
+def _median(values: list[float]) -> float | None:
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    mid = len(ordered) // 2
+    return float(ordered[mid]) if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def _percentile(values: list[float], pct: float) -> float | None:
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    return float(ordered[min(len(ordered) - 1, int(round(pct * (len(ordered) - 1))))])
+
+
+def source_history(execute) -> dict[str, dict[str, dict]]:
+    """For every part, what each supplier has delivered before: units, shipments, on-time share and lead time.
+
+    Lead time is the days from the purchase order being placed to the goods arriving, as the supplier performed.
+    """
+    from . import delivery
+
+    names = {r[0]: r[1] for r in _rows(execute, "SELECT uid, name FROM SC_Data.Supplier")}
+    facts = {}
+    for uid, po, supplier, _n, _t, _c, _m, actual, committed, placed, requested, _v in _rows(execute, delivery.SQL_DELIVERED):
+        got = delivery.compute({"delivered": actual, "requested": requested, "committed": committed, "placed": placed})
+        facts[uid] = (supplier, got)
+    history: dict[str, dict[str, dict]] = defaultdict(dict)
+    for ship, part, qty in _rows(execute, "SELECT supplyShipmentId, productId, quantityShipped FROM SC_Data.SupplyShipmentLine"):
+        if ship not in facts:
+            continue
+        supplier, got = facts[ship]
+        row = history[part].setdefault(supplier, {"supplier": supplier, "name": names.get(supplier, supplier),
+                                                  "shipments": set(), "units": 0.0, "onTime": 0, "leads": []})
+        row["units"] += float(qty or 0)
+        if ship not in row["shipments"]:
+            row["shipments"].add(ship)
+            row["onTime"] += 1 if got["on_time"] else 0
+            if got["lead_time_days"] is not None:
+                row["leads"].append(got["lead_time_days"])
+    out: dict[str, dict[str, dict]] = {}
+    for part, suppliers in history.items():
+        out[part] = {}
+        for sid, row in suppliers.items():
+            count = len(row["shipments"])
+            out[part][sid] = {"supplier": sid, "name": row["name"], "shipments": count,
+                              "units": round(row["units"], 2),
+                              "onTimePct": round(100.0 * row["onTime"] / count, 1) if count else None,
+                              "leadDaysTypical": _median(row["leads"]), "leadDaysSlow": _percentile(row["leads"], 0.9)}
+    return out
+
+
+def rank_sources(candidates: list[dict], now: date, due: list[dict]) -> list[dict]:
+    """Adds, for each supplier, how much of the shortage an order placed today could still cover.
+
+    ``due`` lists the blocked lines of one part (ship day, units missing, value). A line is recoverable from a supplier
+    when the goods, at that supplier's typical lead time, arrive by the line's ship day. The slow lead time (the 9th
+    delivery in 10) is kept as the cautious figure.
+    """
+    ranked = []
+    for c in candidates:
+        typical, slow = c["leadDaysTypical"], c["leadDaysSlow"]
+        row = {**c, "arrivesTypical": None, "arrivesSlow": None, "recoverLines": 0, "recoverUnits": 0.0,
+               "recoverValue": 0.0, "recoverLinesSlow": 0}
+        if typical is not None:
+            row["arrivesTypical"] = (now + timedelta(days=int(round(typical)))).isoformat()
+            row["arrivesSlow"] = (now + timedelta(days=int(round(slow if slow is not None else typical)))).isoformat()
+            fast = [d for d in due if d["shipDay"] >= now + timedelta(days=int(round(typical)))]
+            cautious = [d for d in due if d["shipDay"] >= now + timedelta(days=int(round(slow if slow is not None else typical)))]
+            row.update({"recoverLines": len(fast), "recoverUnits": round(sum(d["short"] for d in fast), 2),
+                        "recoverValue": round(sum(d["value"] for d in fast), 2), "recoverLinesSlow": len(cautious)})
+        ranked.append(row)
+    ranked.sort(key=lambda r: (-r["recoverValue"], -r["recoverLinesSlow"],
+                               -(r["onTimePct"] if r["onTimePct"] is not None else -1), r["name"]))
+    return ranked
+
+
+def shortage(execute: Callable[..., Iterable], as_of: str, cfg: dict, min_days: int | None = None,
+             horizon_days: int = DEFAULT_HORIZON_DAYS, slip_days: int = 0) -> tuple[int, dict]:
+    """The parts that keep order lines from shipping, how much is missing, and who could still deliver in time.
+
+    The plan counts the stock on hand and the shipments on the road, each ``slip_days`` later than promised. A line is
+    blocked when any part of its
+    basket cannot be found; ``freesAlone`` counts the lines that one part is the only thing missing for, so buying
+    that part alone releases them.
+    """
+    stamp, days, now, lines, boms = _context(execute, as_of, cfg, min_days, horizon_days)
+    inbound = inbound_entries(execute, now)
+    slip = max(0, min(int(slip_days), 60))
+    supply = stock_entries(execute, cfg["warehouse"]) + delayed(inbound, None, slip)
+    result = allocate(lines, boms, supply, stamp, days)
+    base = totals(result)
+    parts: dict[str, dict] = {}
+    for r in result:
+        if r["covered"]:
+            continue
+        sole = len(r["blockedBy"]) == 1
+        for m in r["blockedBy"]:
+            p = parts.setdefault(m["item"], {"item": m["item"], "unitsShort": 0.0, "lines": 0, "value": 0.0, "freesAlone": 0,
+                                             "valueFreedAlone": 0.0, "neededBy": r["shipDay"], "due": []})
+            p["unitsShort"] += m["short"]
+            p["lines"] += 1
+            p["value"] += r["value"]
+            p["neededBy"] = min(p["neededBy"], r["shipDay"])
+            p["due"].append({"shipDay": r["shipDay"], "short": m["short"], "value": r["value"]})
+            if sole:
+                p["freesAlone"] += 1
+                p["valueFreedAlone"] += r["value"]
+    history = source_history(execute) if parts else {}
+    rows = []
+    for part, p in parts.items():
+        info = lots_mod.item_info(execute, part) or {}
+        sources = rank_sources(list(history.get(part, {}).values()), now, p["due"])
+        rows.append({"item": part, "name": info.get("name") or part, "unitsShort": round(p["unitsShort"], 2), "lines": p["lines"],
+                     "value": round(p["value"], 2), "freesAlone": p["freesAlone"], "valueFreedAlone": round(p["valueFreedAlone"], 2),
+                     "neededBy": p["neededBy"].isoformat(), "daysLeft": (p["neededBy"] - now).days,
+                     "latestNeeded": max(d["shipDay"] for d in p["due"]).isoformat(),
+                     "sources": sources[:MAX_SOURCES], "sourceCount": len(sources)})
+    rows.sort(key=lambda r: (-r["valueFreedAlone"], -r["value"], r["item"]))
+    return 200, {"asOf": lots_mod.fmt(stamp), "policy": {"minShelfDays": days, "horizonDays": horizon_days},
+                 "slipDays": slip, "plan": base, "blockedLines": base["lines"] - base["coveredLines"],
+                 "blockedValue": round(base["value"] - base["coveredValue"], 2), "parts": rows[:MAX_PARTS],
+                 "note": "The plan counts stock on hand and the shipments on the road. Lead times come from the deliveries "
+                         "each supplier made before; nothing here places an order."}

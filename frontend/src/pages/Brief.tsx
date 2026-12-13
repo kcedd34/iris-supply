@@ -5,6 +5,7 @@ import type { Action, Brief as BriefData } from "../api/types";
 import { HumidityChart } from "../charts/HumidityChart";
 import { count, dayTime, hoursText, money, parseStamp, pct, plural } from "../lib/format";
 import { toneOf } from "../lib/risk";
+import { standupText } from "../lib/standup";
 import { useAsOf } from "../state/asof";
 import { Bar, Callout, Card, CardHead, Chip, Empty, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
 import { Icon } from "../ui/Icons";
@@ -80,6 +81,7 @@ export function BriefPage() {
   const brief = useBrief(asOf);
   const humidity = useHumidity(asOf);
   const [all, setAll] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   if (brief.isError) return <ErrorBox error={brief.error} retry={() => brief.refetch()} />;
   if (!brief.data) {
@@ -97,6 +99,21 @@ export function BriefPage() {
   const onTimePct = delivered ? (100 * onTime) / delivered : null;
   const peak = data.humidity.length ? Math.max(...data.humidity.map((h) => h.peak)) : null;
   const actions = all ? data.actions : data.actions.slice(0, 5);
+  const copyStandup = async () => {
+    const text = standupText(data);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "monday-brief.txt";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   return (
     <div className="stack" style={{ gap: 22 }}>
@@ -122,9 +139,12 @@ export function BriefPage() {
         <section aria-labelledby="todo-h" className="stack" style={{ gap: 12 }}>
           <div className="row spread">
             <h2 id="todo-h">Do these first</h2>
-            {data.actions.length > 5 && (
-              <button className="btn btn-sm" onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show all ${data.actions.length}`}</button>
-            )}
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn btn-sm" onClick={copyStandup} data-testid="copy-standup">{copied ? "Copied" : "Copy as text"}</button>
+              {data.actions.length > 5 && (
+                <button className="btn btn-sm" onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show all ${data.actions.length}`}</button>
+              )}
+            </div>
           </div>
           {actions.length ? (
             <ol className="todo" style={{ listStyle: "none", margin: 0, padding: 0 }}>

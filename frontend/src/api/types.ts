@@ -172,6 +172,20 @@ export interface DelaySim {
   error?: string; message?: string;
 }
 
+export interface ShortageSource {
+  supplier: string; name: string; shipments: number; units: number; onTimePct: number | null;
+  leadDaysTypical: number | null; leadDaysSlow: number | null; arrivesTypical: string | null; arrivesSlow: string | null;
+  recoverLines: number; recoverUnits: number; recoverValue: number; recoverLinesSlow: number;
+}
+export interface ShortagePart {
+  item: string; name: string; unitsShort: number; lines: number; value: number; freesAlone: number; valueFreedAlone: number;
+  neededBy: string; latestNeeded: string; daysLeft: number; sources: ShortageSource[]; sourceCount: number;
+}
+export interface Shortage {
+  asOf: string; policy: { minShelfDays: number; horizonDays: number }; slipDays: number; plan: PlanTotals;
+  blockedLines: number; blockedValue: number; parts: ShortagePart[]; note: string; error?: string; message?: string;
+}
+
 export interface ProductionItem {
   name: string; className: string; enabled: number | boolean; category: string; errors: number; warnings: number; alerts: number;
   failedMessages: number; lastEvent: string; lastText: string;

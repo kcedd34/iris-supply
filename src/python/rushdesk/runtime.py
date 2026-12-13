@@ -96,6 +96,10 @@ def handle(name: str, params: dict, as_of: str, cfg: dict, execute=_execute, spe
         _, body = whatif.stress_delay(execute, as_of, cfg, params.get("supplier") or None, min_days,
                                       _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS))
         return body
+    if name == "shortage":
+        _, body = whatif.shortage(execute, as_of, cfg, min_days, _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS),
+                                  _int(params.get("slipDays"), 0))
+        return body
     if name == "orders":
         return {"asOf": as_of, **brief.sales(execute, as_of)}
     if name == "revenue":

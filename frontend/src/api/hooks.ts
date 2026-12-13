@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "./client";
 import type {
-  Brief, DelaySim, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
+  Brief, DelaySim, Shortage, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
   RefreshResult, Sales, SupplierDetail, Supplier, RevenueRow,
 } from "./types";
 
@@ -94,6 +94,14 @@ export const useDelaySim = (supplier: string, minDays: number, asOf?: string) =>
   useQuery({
     queryKey: ["sim-delay", supplier, minDays, asOf],
     queryFn: () => get<DelaySim>("/simulate/delay", { supplier, minDays, asOf }, true),
+    staleTime: STALE,
+    placeholderData: (previous) => previous,
+  });
+
+export const useShortage = (slipDays: number, minDays: number, asOf?: string) =>
+  useQuery({
+    queryKey: ["shortage", slipDays, minDays, asOf],
+    queryFn: () => get<Shortage>("/shortage", { slipDays, minDays, asOf }, true),
     staleTime: STALE,
     placeholderData: (previous) => previous,
   });

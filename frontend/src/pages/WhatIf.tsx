@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { useDelaySim, useItems, useMeta, useReceiptSim, useSuppliers } from "../api/hooks";
-import type { DelaySim, PlanChange, ReceiptSim } from "../api/types";
+import { Link, useSearchParams } from "react-router-dom";
+import { useDelaySim, useItems, useMeta, useReceiptSim, useShortage, useSuppliers } from "../api/hooks";
+import type { DelaySim, PlanChange, ReceiptSim, ShortagePart } from "../api/types";
 import { count, dateOnly, money, plural, shortDate } from "../lib/format";
 import { useAsOf } from "../state/asof";
 import { Bar, Callout, Card, CardHead, Chip, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
@@ -87,15 +87,16 @@ function ReceiptResult({ sim, names }: { sim: ReceiptSim; names: Record<string, 
 }
 
 function ReceiptPanel() {
+  const [query] = useSearchParams();
   const { asOf } = useAsOf();
   const meta = useMeta(asOf);
   const items = useItems();
   const base = dateOnly(meta.data?.asOf ?? asOf ?? "2026-12-11");
-  const [item, setItem] = useState("PART001");
-  const [qty, setQty] = useState(500);
+  const [item, setItem] = useState(query.get("item") || "PART001");
+  const [qty, setQty] = useState(Number(query.get("qty")) || 500);
   const [minDays, setMinDays] = useState(21);
   const [inbound, setInbound] = useState(false);
-  const [arrivesText, setArrives] = useState<string | undefined>();
+  const [arrivesText, setArrives] = useState<string | undefined>(query.get("arrives") || undefined);
   const [expiresText, setExpires] = useState<string | undefined>();
   const arrives = arrivesText ?? addDays(base, 3);
   const expires = expiresText ?? addDays(arrives, 90);
@@ -208,18 +209,90 @@ function DelayPanel() {
   );
 }
 
+function PartShortage({ part, today }: { part: ShortagePart; today: string }) {
+  const best = part.sources[0];
+  return (
+    <Card>
+      <CardHead title={`${part.name} (${part.item})`} note={`${plural(part.unitsShort, "unit")} short for ${plural(part.lines, "order line")}, ${money(part.value)} of orders. First needed ${shortDate(part.neededBy)}.`} />
+      <div className="card-body stack">
+        <p className="small" data-testid="part-verdict">
+          {best && best.recoverLines > 0
+            ? <>An order placed today with <strong>{best.name}</strong> arrives about {shortDate(best.arrivesTypical ?? "")} and still covers {best.recoverLines} of these lines ({money(best.recoverValue)}).</>
+            : <>No supplier can deliver this part in time for the lines due first: the usual lead time is longer than the days left. Chase the shipments already on the road.</>}
+        </p>
+        {part.sources.length === 0 ? <p className="muted small">No supplier has delivered this part before, so there is no history to rank.</p> : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Supplier</th><th className="num">On time</th><th className="num">Lead time</th><th>Arrives if ordered today</th><th className="num">Lines it still covers</th><th><span className="sr-only">Action</span></th></tr></thead>
+              <tbody>
+                {part.sources.map((s) => (
+                  <tr key={s.supplier}>
+                    <td>{s.name}<div className="muted small">{plural(s.shipments, "delivery", "deliveries")} of this part</div></td>
+                    <td className="num">{s.onTimePct == null ? "-" : `${s.onTimePct}%`}</td>
+                    <td className="num">{s.leadDaysTypical == null ? "-" : `${s.leadDaysTypical} days`}<div className="muted small">{s.leadDaysSlow == null ? "" : `${s.leadDaysSlow} when slow`}</div></td>
+                    <td>{s.arrivesTypical ? shortDate(s.arrivesTypical) : "-"}</td>
+                    <td className="num">{s.recoverLines > 0 ? `${s.recoverLines} (${money(s.recoverValue)})` : "None"}</td>
+                    <td>
+                      {s.arrivesTypical && (
+                        <Link className="btn btn-sm" to={`/whatif?item=${encodeURIComponent(part.item)}&qty=${Math.ceil(part.unitsShort)}&arrives=${s.arrivesTypical}`} aria-label={`Test a receipt from ${s.name}`}>Test this receipt</Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="muted small">Today is {shortDate(today)}. Lead time is the days from purchase order to arrival in this supplier's past deliveries of the part; "when slow" is the 9th delivery in 10.</p>
+      </div>
+    </Card>
+  );
+}
+
+function ShortagePanel() {
+  const { asOf } = useAsOf();
+  const meta = useMeta(asOf);
+  const [slip, setSlip] = useState(7);
+  const [minDays, setMinDays] = useState(21);
+  const sim = useShortage(slip, minDays, asOf);
+  const today = dateOnly(meta.data?.asOf ?? asOf ?? "2026-12-11");
+  const data = sim.data;
+  return (
+    <div className="stack">
+      <div className="row" style={{ alignItems: "flex-end" }}>
+        <Stepper label="Shipments on the road run late (days)" value={slip} min={0} max={60} step={1} onChange={setSlip} />
+        <Stepper label="Minimum shelf life (days)" value={minDays} min={0} max={120} step={7} onChange={setMinDays} />
+      </div>
+      {sim.isError && <ErrorBox error={sim.error} retry={() => sim.refetch()} />}
+      {data?.error ? <Callout tone="bad">{data.message}</Callout> : data ? (
+        <>
+          <Callout tone={data.blockedLines ? "warn" : "ok"}>
+            <span data-testid="shortage-headline">
+              {data.blockedLines
+                ? <>If every shipment on the road runs {plural(data.slipDays, "day")} late, <strong>{plural(data.blockedLines, "order line")} worth {money(data.blockedValue)}</strong> cannot ship. Here is what is missing and who could still deliver it.</>
+                : <>Nothing is short{data.slipDays ? ` even with every shipment ${plural(data.slipDays, "day")} late` : ""}: stock on hand and the shipments on the road cover every open order line.</>}
+            </span>
+          </Callout>
+          {data.parts.map((p) => <PartShortage key={p.item} part={p} today={today} />)}
+          <p className="muted small">{data.note}</p>
+        </>
+      ) : !sim.isError && <Skeleton height={260} />}
+    </div>
+  );
+}
+
 export function WhatIfPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "delay" ? "delay" : "receipt";
+  const tab = params.get("tab") === "delay" ? "delay" : params.get("tab") === "shortage" ? "shortage" : "receipt";
   return (
     <div className="stack" style={{ gap: 20 }}>
       <PageHead title="What if" lead="Test a decision before you make it. Open store orders are covered oldest ship date first, each from the oldest lot that still has the shelf life it needs on the day it ships. Nothing is reserved or written to SCO." />
       <div role="tablist" className="tabs" aria-label="What-if tools">
-        {[["receipt", "A receipt arrives"], ["delay", "Shipments run late"]].map(([id, label]) => (
+        {[["receipt", "A receipt arrives"], ["delay", "Shipments run late"], ["shortage", "Fix the shortage"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => setParams(id === "receipt" ? {} : { tab: id })}>{label}</button>
         ))}
       </div>
-      {tab === "receipt" ? <ReceiptPanel /> : <DelayPanel />}
+      {tab === "receipt" ? <ReceiptPanel /> : tab === "delay" ? <DelayPanel /> : <ShortagePanel />}
     </div>
   );
 }

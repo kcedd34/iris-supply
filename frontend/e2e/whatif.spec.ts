@@ -88,3 +88,46 @@ test.describe("What if: shipments run late", () => {
     await expect(page.getByTestId("receipt-result")).toBeVisible();
   });
 });
+
+test.describe("What if: fix the shortage", () => {
+  test("a week of slips blocks lines and the page names the part and the suppliers", async ({ page }) => {
+    await open(page, "/whatif?tab=shortage");
+    await expect(page.getByTestId("shortage-headline")).toContainText("56 order lines worth $2,744 cannot ship");
+    await expect(page.getByText("Candy Canes (12 ct) (PART001)")).toBeVisible();
+    await expect(page.getByTestId("part-verdict")).toContainText("still covers 18 of these lines ($885)");
+    await expect(page.getByRole("table").first()).toContainText("On time");
+  });
+
+  test("a shorter slip leaves nothing the suppliers can still save", async ({ page }) => {
+    await open(page, "/whatif?tab=shortage");
+    for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Decrease Shipments on the road run late (days)" }).click();
+    await expect(page.getByTestId("shortage-headline")).toContainText("23 order lines");
+    await expect(page.getByTestId("part-verdict")).toContainText("No supplier can deliver this part in time");
+  });
+
+  test("no slip means nothing is short", async ({ page }) => {
+    await open(page, "/whatif?tab=shortage");
+    for (let i = 0; i < 7; i++) await page.getByRole("button", { name: "Decrease Shipments on the road run late (days)" }).click();
+    await expect(page.getByTestId("shortage-headline")).toContainText("Nothing is short");
+  });
+
+  test("a supplier row opens the receipt simulator with the part, units and arrival filled in", async ({ page }) => {
+    await open(page, "/whatif?tab=shortage");
+    await page.getByRole("link", { name: /Test a receipt from/ }).first().click();
+    await expect(page.getByRole("tab", { name: "A receipt arrives" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Arrives on")).toHaveValue("2026-12-16");
+    await expect(page.getByRole("textbox", { name: "Units received" })).toHaveValue("94");
+  });
+});
+
+test.describe("Brief: copy as text", () => {
+  test("the list can be copied for a standup", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page, "/");
+    await page.getByTestId("copy-standup").click();
+    await expect(page.getByTestId("copy-standup")).toHaveText("Copied");
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text).toContain("Monday brief, 2026-12-11");
+    expect(text).toContain("at stake");
+  });
+});

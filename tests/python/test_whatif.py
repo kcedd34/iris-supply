@@ -245,3 +245,73 @@ def test_delays_move_only_the_shipments_asked_for():
     assert [e["from"].day for e in only_a] == [15, 12]
     assert [e["from"].day for e in whatif.delayed(entries, None, 2)] == [14, 14]
     assert entries[0]["from"].day == 12   # the input is untouched
+
+
+# ------------------------------------------------------------------------------------------------ shortage
+
+def shortage(execute, slip=0, **kw):
+    return whatif.shortage(execute, AS_OF, CFG, slip_days=slip, **kw)
+
+
+def test_nothing_is_short_when_everything_arrives_on_time(execute):
+    code, b = shortage(execute)
+    assert code == 200
+    assert b["blockedLines"] == 0 and b["parts"] == [] and b["blockedValue"] == 0
+
+
+def test_a_slip_blocks_lines_and_names_the_single_missing_part(execute):
+    _, b = shortage(execute, 7)
+    assert b["blockedLines"] == 56
+    top = b["parts"][0]
+    assert top["item"] == "PART001" and top["freesAlone"] == top["lines"] == 56
+    assert top["unitsShort"] == 94.0
+
+
+def test_the_blocked_value_is_the_value_of_the_uncovered_lines(execute):
+    _, b = shortage(execute, 3)
+    assert b["blockedValue"] == pytest.approx(b["plan"]["value"] - b["plan"]["coveredValue"])
+    assert b["parts"][0]["value"] == pytest.approx(b["blockedValue"])
+
+
+def test_a_longer_slip_never_blocks_fewer_lines(execute):
+    blocked = [shortage(execute, n)[1]["blockedLines"] for n in (0, 1, 3, 7, 14)]
+    assert blocked == sorted(blocked)
+
+
+def test_a_supplier_cannot_cover_lines_that_ship_before_its_lead_time(execute):
+    _, b = shortage(execute, 3)
+    assert all(s["recoverLines"] == 0 for s in b["parts"][0]["sources"])   # every blocked line ships within 2 days
+
+
+def test_with_time_left_the_suppliers_are_ranked_by_what_they_recover(execute):
+    _, b = shortage(execute, 7)
+    sources = b["parts"][0]["sources"]
+    assert sources[0]["recoverLines"] == 18 and sources[0]["recoverValue"] == pytest.approx(884.82)
+    values = [s["recoverValue"] for s in sources]
+    assert values == sorted(values, reverse=True)
+    assert sources[0]["arrivesTypical"] == "2026-12-16"
+    assert sources[0]["recoverLinesSlow"] <= sources[0]["recoverLines"]
+
+
+def test_supplier_history_counts_each_shipment_once(execute):
+    history = whatif.source_history(execute)["PART001"]
+    assert all(h["shipments"] > 0 and 0 <= h["onTimePct"] <= 100 for h in history.values())
+    assert all(h["leadDaysSlow"] >= h["leadDaysTypical"] for h in history.values())
+
+
+def test_rank_sources_handles_a_supplier_with_no_lead_time():
+    out = whatif.rank_sources([{"supplier": "S", "name": "S", "onTimePct": 90.0, "leadDaysTypical": None, "leadDaysSlow": None}],
+                              date(2026, 12, 11), [{"shipDay": date(2026, 12, 20), "short": 5.0, "value": 100.0}])
+    assert out[0]["recoverLines"] == 0 and out[0]["arrivesTypical"] is None
+
+
+def test_rank_sources_counts_the_boundary_day_as_recoverable():
+    cand = {"supplier": "S", "name": "S", "onTimePct": 100.0, "leadDaysTypical": 5.0, "leadDaysSlow": 6.0}
+    due = [{"shipDay": date(2026, 12, 16), "short": 4.0, "value": 40.0}, {"shipDay": date(2026, 12, 15), "short": 1.0, "value": 10.0}]
+    row = whatif.rank_sources([cand], date(2026, 12, 11), due)[0]
+    assert (row["recoverLines"], row["recoverUnits"], row["recoverValue"], row["recoverLinesSlow"]) == (1, 4.0, 40.0, 0)
+
+
+def test_the_slip_is_capped_at_sixty_days(execute):
+    assert shortage(execute, 500)[1]["slipDays"] == 60
+    assert shortage(execute, -4)[1]["slipDays"] == 0

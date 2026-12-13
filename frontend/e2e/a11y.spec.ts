@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { open } from "./helpers";
 
-const PAGES = ["/", "/suppliers", "/lots", "/lots?tab=pick", "/lots?tab=expiring", "/humidity", "/orders", "/whatif", "/whatif?tab=delay", "/issues", "/production", "/api"];
+const PAGES = ["/", "/suppliers", "/lots", "/lots?tab=pick", "/lots?tab=expiring", "/humidity", "/orders", "/whatif", "/whatif?tab=delay", "/whatif?tab=shortage", "/issues", "/production", "/api"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`accessibility, ${scheme} theme`, () => {

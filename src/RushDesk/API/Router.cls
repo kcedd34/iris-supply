@@ -36,6 +36,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/v1/kpis" Method="GET" Call="Kpis"/>
   <Route Url="/v1/simulate/receipt" Method="GET" Call="SimulateReceipt"/>
   <Route Url="/v1/simulate/delay" Method="GET" Call="SimulateDelay"/>
+  <Route Url="/v1/shortage" Method="GET" Call="Shortage"/>
   <Route Url="/v1/actions/:id/track" Method="POST" Call="TrackAction"/>
   <Route Url="/v1/issues/:uid/close" Method="POST" Call="CloseIssue"/>
   <Route Url="/v1/issues/:uid/reopen" Method="POST" Call="ReopenIssue"/>
@@ -142,6 +143,12 @@ ClassMethod SimulateReceipt() As %Status
 {
     quit ..Answer("simulate-receipt",{"item":(..Param("item")),"qty":(..Param("qty")),"arrives":(..Param("arrives")),"expires":(..Param("expires")),
         "minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays")),"inbound":(..Param("inbound"))})
+}
+
+/// The parts that keep order lines from shipping if the shipments on the road slip, and who could still deliver in time.
+ClassMethod Shortage() As %Status
+{
+    quit ..Answer("shortage",{"slipDays":(..Param("slipDays")),"minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays"))})
 }
 
 /// How many days late the shipments on the road can run before orders that can ship on time no longer can.
@@ -381,6 +388,49 @@ XData Spec [ MimeType = application/json ]
     },
     "404": {
      "description": "Unknown part"
+    }
+   }
+  }
+ },
+ "/v1/shortage": {
+  "get": {
+   "summary": "What is missing and who could deliver it",
+   "description": "Plans the open order lines on the stock on hand and the shipments on the road, each `slipDays` later than promised. Lists the parts that block lines, how many units are missing, and the suppliers that delivered that part before, with their on-time share, lead time and how many of the blocked lines an order placed today could still cover. Nothing is ordered.",
+   "parameters": [
+    {
+     "name": "slipDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60,
+      "default": 0,
+      "example": 7
+     },
+     "description": "Days every shipment on the road runs late."
+    },
+    {
+     "name": "minDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     },
+     "description": "Days of shelf life a lot needs to ship."
+    },
+    {
+     "name": "horizonDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     },
+     "description": "Order lines due within this many days are planned."
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Blocked lines and the parts behind them"
     }
    }
   }

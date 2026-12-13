@@ -4,7 +4,7 @@ import { render } from "@testing-library/react";
 import { ErrorBars, fill } from "../src/charts/ErrorBars";
 import { addDays, WhatIfPage } from "../src/pages/WhatIf";
 import { ProductionPage } from "../src/pages/Production";
-import type { DelaySim, ProductionStats, ReceiptSim } from "../src/api/types";
+import type { DelaySim, ProductionStats, ReceiptSim, Shortage } from "../src/api/types";
 import { renderWithApp } from "./render";
 
 const totals = { lines: 618, coveredLines: 357, orders: 350, coveredOrders: 271, baskets: 618, coveredBaskets: 357, value: 31364, coveredValue: 16961 };
@@ -31,6 +31,19 @@ const delay = (over: Partial<DelaySim> = {}): DelaySim => ({
     { delayDays: 1, coveredLines: 608, coveredValue: 30864, coveredBaskets: 608, lostLines: 10, lostValue: 500, lostOrders: 9, broken: [] },
     { delayDays: 7, coveredLines: 562, coveredValue: 28620, coveredBaskets: 562, lostLines: 56, lostValue: 2744, lostOrders: 47, broken: [] },
   ], ...over,
+});
+
+const source = (over = {}) => ({
+  supplier: "SUP-0006", name: "Ribbon & Box Packaging", shipments: 33, units: 8410, onTimePct: 100, leadDaysTypical: 5, leadDaysSlow: 8,
+  arrivesTypical: "2026-12-16", arrivesSlow: "2026-12-19", recoverLines: 18, recoverUnits: 18, recoverValue: 884.82, recoverLinesSlow: 0, ...over,
+});
+const shortage = (over: Partial<Shortage> = {}): Shortage => ({
+  asOf: "2026-12-11 09:00:00", policy: { minShelfDays: 21, horizonDays: 21 }, slipDays: 7, plan: totals,
+  blockedLines: 56, blockedValue: 2744.44,
+  parts: [{ item: "PART001", name: "Candy Canes (12 ct)", unitsShort: 94, lines: 56, value: 2744.44, freesAlone: 56, valueFreedAlone: 2744.44,
+    neededBy: "2026-12-11", latestNeeded: "2026-12-17", daysLeft: 0, sourceCount: 2,
+    sources: [source(), source({ supplier: "SUP-0004", name: "Harvest Hollow Nut Co.", onTimePct: 90, recoverLines: 4, recoverValue: 100 })] }],
+  note: "Nothing here places an order.", ...over,
 });
 
 const stats = (over: Partial<ProductionStats> = {}): ProductionStats => ({
@@ -132,6 +145,60 @@ describe("what-if page", () => {
     serve({ "/suppliers": { suppliers: [] }, "/simulate/delay": delay({ firstBreakDays: null, curve: delay().curve.map((c) => ({ ...c, lostLines: 0, lostValue: 0, lostOrders: 0 })) }) });
     renderWithApp(<WhatIfPage />, "/whatif?tab=delay");
     expect(await screen.findByTestId("delay-headline")).toHaveTextContent("can run 7 days late without stopping an order");
+  });
+});
+
+describe("fix the shortage", () => {
+  it("names the blocked lines, the part and the best supplier", async () => {
+    serve({ "/meta": { asOf: "2026-12-11 09:00:00" }, "/shortage": shortage() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=shortage");
+    expect(await screen.findByTestId("shortage-headline")).toHaveTextContent("If every shipment on the road runs 7 days late, 56 order lines worth $2,744 cannot ship.");
+    expect(screen.getByText("Candy Canes (12 ct) (PART001)")).toBeInTheDocument();
+    expect(screen.getByTestId("part-verdict")).toHaveTextContent("An order placed today with Ribbon & Box Packaging arrives about");
+    expect(screen.getByTestId("part-verdict")).toHaveTextContent("still covers 18 of these lines ($885)");
+    expect(screen.getByText("Harvest Hollow Nut Co.")).toBeInTheDocument();
+  });
+
+  it("says so when no supplier is quick enough", async () => {
+    const quiet = shortage({ parts: shortage().parts.map((p) => ({ ...p, sources: p.sources.map((s) => ({ ...s, recoverLines: 0, recoverValue: 0 })) })) });
+    serve({ "/meta": { asOf: "2026-12-11" }, "/shortage": quiet });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=shortage");
+    expect(await screen.findByTestId("part-verdict")).toHaveTextContent("No supplier can deliver this part in time");
+  });
+
+  it("reassures when nothing is short", async () => {
+    serve({ "/meta": { asOf: "2026-12-11" }, "/shortage": shortage({ blockedLines: 0, blockedValue: 0, parts: [], slipDays: 0 }) });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=shortage");
+    expect(await screen.findByTestId("shortage-headline")).toHaveTextContent("Nothing is short");
+  });
+
+  it("admits when a part has no delivery history", async () => {
+    serve({ "/meta": { asOf: "2026-12-11" }, "/shortage": shortage({ parts: shortage().parts.map((p) => ({ ...p, sources: [], sourceCount: 0 })) }) });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=shortage");
+    expect(await screen.findByText(/no history to rank/)).toBeInTheDocument();
+  });
+
+  it("sends the chosen supplier's arrival to the receipt simulator", async () => {
+    serve({ "/meta": { asOf: "2026-12-11" }, "/shortage": shortage() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=shortage");
+    const link = await screen.findByRole("link", { name: "Test a receipt from Ribbon & Box Packaging" });
+    expect(link).toHaveAttribute("href", "/whatif?item=PART001&qty=94&arrives=2026-12-16");
+  });
+
+  it("asks again when the slip changes", async () => {
+    const seen = serve({ "/meta": { asOf: "2026-12-11" }, "/shortage": shortage() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=shortage");
+    await screen.findByTestId("shortage-headline");
+    await userEvent.click(screen.getAllByRole("button", { name: /Increase|\+/ })[0]);
+    await waitFor(() => expect(seen.some((u) => u.includes("slipDays=8"))).toBe(true));
+  });
+});
+
+describe("receipt prefill", () => {
+  it("starts from the part, quantity and arrival in the link", async () => {
+    const seen = serve({ "/meta": { asOf: "2026-12-11" }, "/items": { items: [] }, "/simulate/receipt": receipt() });
+    renderWithApp(<WhatIfPage />, "/whatif?item=PART004&qty=94&arrives=2026-12-16");
+    await waitFor(() => expect(seen.some((u) => u.includes("item=PART004") && u.includes("qty=94") && u.includes("arrives=2026-12-16"))).toBe(true));
   });
 });
 

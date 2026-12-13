@@ -73,4 +73,25 @@ Method TestSimulationsRefusePost()
     do $$$AssertTrue(status>=400,"the simulation is read-only")
 }
 
+
+Method TestNothingIsBlockedWhenEverythingArrivesOnTime()
+{
+    set body=..Get("/v1/shortage",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertEquals(body.blockedLines,0,"all lines can ship")
+    do $$$AssertEquals(body.parts.%Size(),0,"no part is short")
+}
+
+Method TestASlipExposesTheShortPartAndItsSuppliers()
+{
+    set body=..Get("/v1/shortage?slipDays=7",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertEquals(body.slipDays,7,"slip echoed")
+    do $$$AssertEquals(body.blockedLines,56,"lines blocked after a week")
+    set part=body.parts.%Get(0)
+    do $$$AssertEquals(part.item,"PART001","the scarce part")
+    do $$$AssertEquals(part.freesAlone,56,"it is the only thing missing")
+    do $$$AssertTrue(part.sources.%Size()>0,"suppliers that delivered it before")
+    do $$$AssertEquals(part.sources.%Get(0).recoverLines,18,"lines an order today could still cover")
+}
 }
