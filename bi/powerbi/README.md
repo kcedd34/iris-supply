@@ -28,6 +28,10 @@ Power BI Desktop is free (Windows). With SCO running (`docker compose up -d --bu
 Prairie Crunch Snacks (60%) and Golden Oven Bakery (64%) are under the 90% line. Picking one lists its shipments still on the
 road that are due after the requested date, with how many days late, so the call starts with the worst one.
 
+## Numbers to check
+
+On the snapshot data: 1,777 shipments, **110 on the road**, **27 of them late**, worst **5 days late**. On-time share by supplier: Prairie Crunch Snacks 60%, Golden Oven Bakery 64%, the other four 90% or better.
+
 ## Notes
 
 - The data API pages from `pageIndex=0`. The queries stop at the first empty page.
