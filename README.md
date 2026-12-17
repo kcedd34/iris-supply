@@ -19,6 +19,10 @@
 
 ![What if: a receipt arrives](docs-assets/what-if.png)
 
+![What if: which lot to inspect first](docs-assets/hold-a-lot.png)
+
+![Sign in](docs-assets/login.png)
+
 ## For judges: two minutes
 
 1. Open the demo: **http://109.123.244.170/** and sign in with **`demo` / `demo`** (the screen offers it with one click; `guest` / `guest` can only look). Video: **{{VIDEO_URL}}**.
