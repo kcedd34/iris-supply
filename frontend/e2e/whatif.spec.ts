@@ -124,10 +124,51 @@ test.describe("Brief: copy as text", () => {
   test("the list can be copied for a standup", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await open(page, "/");
+    // The clipboard exists only on a secure origin (https or localhost). On plain http the text is downloaded instead.
+    const secure = await page.evaluate(() => window.isSecureContext);
+    const download = secure ? null : page.waitForEvent("download");
     await page.getByTestId("copy-standup").click();
     await expect(page.getByTestId("copy-standup")).toHaveText("Copied");
-    const text = await page.evaluate(() => navigator.clipboard.readText());
+    let text: string;
+    if (download) {
+      const file = await download;
+      expect(file.suggestedFilename()).toBe("monday-brief.txt");
+      text = await (await import("node:fs/promises")).readFile((await file.path())!, "utf8");
+    } else {
+      text = await page.evaluate(() => navigator.clipboard.readText());
+    }
     expect(text).toContain("Monday brief, 2026-12-11");
     expect(text).toContain("at stake");
+  });
+});
+
+test.describe("What if: hold a lot", () => {
+  test("ranks the lots of a part by what a hold would cost", async ({ page }) => {
+    await open(page, "/whatif?tab=hold");
+    await expect(page.getByTestId("hold-headline")).toContainText("Inspect LOT-BC683E3B first");
+    await expect(page.getByTestId("hold-row")).toHaveCount(6);
+    await expect(page.getByTestId("hold-row").first()).toContainText("LOT-BC683E3B");
+  });
+
+  test("prices holding one lot and goes back to the list", async ({ page }) => {
+    await open(page, "/whatif?tab=hold");
+    await page.getByRole("button", { name: "Hold lot LOT-BC683E3B" }).click();
+    await expect(page.getByTestId("hold-headline")).toContainText("stops 16 order lines");
+    await expect(page.getByRole("heading", { name: "Order lines that lose their cover" })).toBeVisible();
+    await page.getByRole("button", { name: "Back to all lots" }).click();
+    await expect(page.getByTestId("hold-row")).toHaveCount(6);
+  });
+
+  test("a lot the orders do not lean on costs nothing", async ({ page }) => {
+    await open(page, "/whatif?tab=hold&lot=LOT-1C9129BD");
+    await expect(page.getByTestId("hold-headline")).toContainText("costs no order");
+  });
+
+  test("another part has its own ranking", async ({ page }) => {
+    await open(page, "/whatif?tab=hold");
+    await page.getByLabel("Part").fill("Candy Canes");
+    await page.getByRole("option", { name: /Candy Canes/ }).click();
+    await expect(page.getByTestId("hold-headline")).toContainText("first");
+    await expect(page.getByTestId("hold-row").first()).toBeVisible();
   });
 });

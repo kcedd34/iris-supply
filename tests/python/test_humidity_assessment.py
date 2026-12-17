@@ -64,3 +64,35 @@ def test_readings_round_trip(execute, db):
     assert rows == [{"observedAt": "2026-12-11 08:00:00", "relativeHumidity": 71.0, "temperatureC": None,
                      "dewPointC": None, "isForecast": 0, "source": "test"}]
     db.execute("DELETE FROM SC_Data.WarehouseHumidity WHERE locationId='LOC-T'")
+
+
+# ------------------------------------------------------------------------------------------------ feed status
+
+def reading(stamp, source="Open-Meteo"):
+    return {"observedAt": stamp, "relativeHumidity": 60.0, "temperatureC": 5.0, "dewPointC": 1.0, "isForecast": 0, "source": source}
+
+
+def test_an_empty_feed_is_reported_so_a_quiet_forecast_means_nothing():
+    feed = humidity.feed_status([], "2026-12-11 09:00:00")
+    assert feed["status"] == "empty" and feed["latest"] is None and "Refresh" in feed["message"]
+
+
+def test_a_feed_with_a_forecast_ahead_is_ok():
+    feed = humidity.feed_status([reading("2026-12-10 09:00:00"), reading("2026-12-14 09:00:00")], "2026-12-11 09:00:00")
+    assert feed["status"] == "ok" and feed["hoursBehind"] == 0 and "past this moment" in feed["message"]
+    assert feed["latest"] == "2026-12-14 09:00:00" and feed["readings"] == 2
+
+
+def test_a_feed_that_stopped_hours_ago_is_stale():
+    feed = humidity.feed_status([reading("2026-12-11 02:00:00")], "2026-12-11 09:00:00")
+    assert feed["status"] == "stale" and feed["hoursBehind"] == 7.0 and "stopped" in feed["message"]
+
+
+def test_a_feed_a_little_behind_still_counts_as_current():
+    assert humidity.feed_status([reading("2026-12-11 07:00:00")], "2026-12-11 09:00:00")["status"] == "ok"
+    assert humidity.feed_status([reading("2026-12-11 05:59:00")], "2026-12-11 09:00:00")["status"] == "stale"
+
+
+def test_the_newest_reading_decides_whatever_the_order():
+    feed = humidity.feed_status([reading("2026-12-12 00:00:00", "replay"), reading("2026-12-01 00:00:00")], "2026-12-11 09:00:00")
+    assert feed["status"] == "ok" and feed["source"] == "replay"

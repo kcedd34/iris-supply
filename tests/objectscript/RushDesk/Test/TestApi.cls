@@ -76,6 +76,7 @@ Method TestHumidityHasSeriesAndSpells()
     do $$$AssertEquals(status,200,"200")
     do $$$AssertTrue(body.series.%Size()>100,"hourly series")
     do $$$AssertTrue(body.zones.%Size()=6,"six zones")
+    do $$$AssertEquals(body.feed.status,"ok","the stored readings reach the snapshot")
 }
 
 Method TestKpisEndpoint()

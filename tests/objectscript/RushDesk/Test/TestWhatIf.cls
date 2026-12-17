@@ -94,4 +94,19 @@ Method TestASlipExposesTheShortPartAndItsSuppliers()
     do $$$AssertTrue(part.sources.%Size()>0,"suppliers that delivered it before")
     do $$$AssertEquals(part.sources.%Get(0).recoverLines,18,"lines an order today could still cover")
 }
+
+Method TestHoldingALotRanksTheLotsAndCostsOrders()
+{
+    set body=..Get("/v1/simulate/hold?item=PART002",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertEquals(body.candidates.%Get(0).label,"LOT-BC683E3B","the lot orders lean on most comes first")
+    do $$$AssertEquals(body.candidates.%Get(0).lostLines,16,"lines it would cost")
+    set body=..Get("/v1/simulate/hold?item=PART002&lot=LOT-BC683E3B",.status)
+    do $$$AssertEquals(status,200,"200 for one lot")
+    do $$$AssertEquals(body.loss.lines,16,"net lines lost")
+    set body=..Get("/v1/simulate/hold?item=PART002&lot=NOPE",.status)
+    do $$$AssertEquals(status,404,"unknown lot is 404")
+    do $$$AssertEquals(body.error,"lot_not_found","error code")
+}
+
 }

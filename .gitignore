@@ -48,3 +48,6 @@ specs/
 PRD*.md
 prd*.md
 deploy/webgateway/durable/
+
+# sign-in state of the end-to-end tests
+**/e2e/.auth/

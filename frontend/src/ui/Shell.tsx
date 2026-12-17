@@ -1,5 +1,6 @@
 import { NavLink, Outlet, Link } from "react-router-dom";
 import { useAsOf } from "../state/asof";
+import { useAuth } from "../state/auth";
 import { useTheme } from "../state/theme";
 import { useBrief } from "../api/hooks";
 import { AsOfSwitcher } from "./AsOfSwitcher";
@@ -21,6 +22,7 @@ const LINKS = [
 export function Shell() {
   const { asOf, to } = useAsOf();
   const [theme, setTheme] = useTheme();
+  const { enabled, user, signOut } = useAuth();
   const brief = useBrief(asOf);
   const openIssues = brief.data?.issues.open ?? 0;
   const dark = theme === "dark" || (theme === "system" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
@@ -49,6 +51,12 @@ export function Shell() {
           <button className="btn btn-sm" onClick={() => setTheme(dark ? "light" : "dark")} aria-label={dark ? "Switch to the light theme" : "Switch to the dark theme"}>
             {dark ? <Icon.Sun /> : <Icon.Moon />} {dark ? "Light" : "Dark"} theme
           </button>
+          {enabled && user && (
+            <div className="who-am-i" data-testid="signed-in">
+              <span>Signed in as <strong>{user.name}</strong>{user.role === "viewer" ? ", read only" : ""}</span>
+              <button className="btn btn-sm" onClick={signOut}>Sign out</button>
+            </div>
+          )}
           <span>Built on InterSystems Supply Chain Orchestrator</span>
         </div>
       </aside>

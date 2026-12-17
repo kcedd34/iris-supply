@@ -4,7 +4,8 @@ import { render } from "@testing-library/react";
 import { ErrorBars, fill } from "../src/charts/ErrorBars";
 import { addDays, WhatIfPage } from "../src/pages/WhatIf";
 import { ProductionPage } from "../src/pages/Production";
-import type { DelaySim, ProductionStats, ReceiptSim, Shortage } from "../src/api/types";
+import type { DelaySim, HoldSim, ProductionStats, ReceiptSim, Shortage } from "../src/api/types";
+import { ApiPage } from "../src/pages/Api";
 import { renderWithApp } from "./render";
 
 const totals = { lines: 618, coveredLines: 357, orders: 350, coveredOrders: 271, baskets: 618, coveredBaskets: 357, value: 31364, coveredValue: 16961 };
@@ -44,6 +45,24 @@ const shortage = (over: Partial<Shortage> = {}): Shortage => ({
     neededBy: "2026-12-11", latestNeeded: "2026-12-17", daysLeft: 0, sourceCount: 2,
     sources: [source(), source({ supplier: "SUP-0004", name: "Harvest Hollow Nut Co.", onTimePct: 90, recoverLines: 4, recoverValue: 100 })] }],
   note: "Nothing here places an order.", ...over,
+});
+
+const holdBase = {
+  asOf: "2026-12-11 09:00:00", item: { id: "PART002", name: "Gingerbread Cookies", family: "Baked", type: "Part" },
+  policy: { minShelfDays: 21, horizonDays: 21, includeInbound: false }, before: totals, note: "A read-only simulation.",
+};
+const holdRanking = (over: Partial<HoldSim> = {}): HoldSim => ({
+  ...holdBase, candidateCount: 2,
+  candidates: [
+    { label: "LOT-BC683E3B", lotId: "bc683e3b", units: 1530, expires: "2027-02-01 09:00:00", lostLines: 16, lostOrders: 12, lostValue: 824.84 },
+    { label: "LOT-1C9129BD", lotId: "1c9129bd", units: 1560, expires: "2027-03-01 09:00:00", lostLines: 0, lostOrders: 0, lostValue: 0 },
+  ], ...over,
+});
+const holdLot = (over: Partial<HoldSim> = {}): HoldSim => ({
+  ...holdBase, lot: { label: "LOT-BC683E3B", lotId: "bc683e3b", units: 1530, expires: "2027-02-01 09:00:00" },
+  after: { ...totals, coveredOrders: 259, coveredValue: 16136 }, loss: { orders: 12, lines: 16, value: 824.84 },
+  lost: [{ order: "03abd930-aaaa", customer: "Main Street Market", basket: "PROD007", quantity: 1, shipBy: "2026-12-14", value: 90 }],
+  lostCount: 21, gainedCount: 5, stillBlocked: { lines: 133, byPart: [] }, ...over,
 });
 
 const stats = (over: Partial<ProductionStats> = {}): ProductionStats => ({
@@ -232,5 +251,82 @@ describe("production page", () => {
     serve({ "/production": stats({ problems: ["Event log: not privileged"] }) });
     renderWithApp(<ProductionPage />, "/production");
     expect(await screen.findByText(/Event log: not privileged/)).toBeInTheDocument();
+  });
+});
+
+
+describe("hold a lot", () => {
+  it("ranks the lots to inspect by the order value they carry", async () => {
+    const seen = serve({ "/items": { items: [{ id: "PART002", name: "Gingerbread Cookies", family: null, type: "Part" }] }, "/simulate/hold": holdRanking() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=hold");
+    expect(await screen.findByTestId("hold-headline")).toHaveTextContent("Inspect LOT-BC683E3B first: holding it stops 16 order lines worth $825.");
+    const rows = screen.getAllByTestId("hold-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("LOT-BC683E3B");
+    expect(rows[1]).toHaveTextContent("None");
+    expect(seen.some((u) => u.includes("/simulate/hold") && u.includes("item=PART002") && !u.includes("lot="))).toBe(true);
+  });
+
+  it("says no lot is critical when other lots cover the orders", async () => {
+    serve({ "/items": { items: [] }, "/simulate/hold": holdRanking({ candidates: [{ label: "LOT-A", lotId: "a", units: 5, expires: null, lostLines: 0, lostOrders: 0, lostValue: 0 }], candidateCount: 1 }) });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=hold");
+    expect(await screen.findByTestId("hold-headline")).toHaveTextContent("Orders do not lean on any single lot");
+  });
+
+  it("opens the cost of holding one lot and goes back to the ranking", async () => {
+    const seen = serve({ "/items": { items: [] }, "/simulate/hold": holdRanking() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=hold");
+    await screen.findByTestId("hold-ranking");
+    serve({ "/items": { items: [] }, "/simulate/hold": holdLot() });
+    await userEvent.click(screen.getByRole("button", { name: "Hold lot LOT-BC683E3B" }));
+    expect(await screen.findByTestId("hold-headline")).toHaveTextContent("Holding LOT-BC683E3B stops 16 order lines worth $825.");
+    expect(screen.getByText("271 → 259")).toBeInTheDocument();
+    expect(screen.getByText(/5 other lines pick up the stock/)).toBeInTheDocument();
+    expect(screen.getByText("Order lines that lose their cover")).toBeInTheDocument();
+    expect(seen.length).toBeGreaterThan(0);
+    serve({ "/items": { items: [] }, "/simulate/hold": holdRanking() });
+    await userEvent.click(screen.getByRole("button", { name: "Back to all lots" }));
+    expect(await screen.findByTestId("hold-ranking")).toBeInTheDocument();
+  });
+
+  it("says a hold costs nothing when other lots cover the orders", async () => {
+    serve({ "/items": { items: [] }, "/simulate/hold": holdLot({ loss: { orders: 0, lines: 0, value: 0 }, lost: [], lostCount: 0, gainedCount: 0, after: totals }) });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=hold&lot=LOT-1C9129BD");
+    expect(await screen.findByTestId("hold-headline")).toHaveTextContent("costs no order");
+  });
+
+  it("explains an unknown lot instead of failing", async () => {
+    serve({ "/items": { items: [] }, "/simulate/hold": { error: "lot_not_found", message: "Item PART002 has no lot 'NOPE' in stock." } });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=hold&lot=NOPE");
+    expect(await screen.findByText("Item PART002 has no lot 'NOPE' in stock.")).toBeInTheDocument();
+  });
+});
+
+describe("api page", () => {
+  const spec = {
+    info: { title: "RushDesk API", version: "1.1.0" },
+    paths: {
+      "/v1/items/{id}/next-lot": { get: { summary: "Next lot", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", example: "PART003" } }, { name: "minDays", in: "query", schema: { type: "integer", default: 21 } }] } },
+      "/v1/humidity/refresh": { post: { summary: "Refresh" } },
+    },
+  };
+
+  it("lists every readable endpoint and leaves out the ones that write", async () => {
+    serve({ "/openapi": spec });
+    renderWithApp(<ApiPage />, "/api");
+    expect(await screen.findByText("/v1/items/{id}/next-lot")).toBeInTheDocument();
+    expect(screen.getAllByTestId("endpoint")).toHaveLength(1);
+    expect(screen.getByText(/POST \/v1\/humidity\/refresh/)).toBeInTheDocument();
+  });
+
+  it("fills the path and query from the form and sends the request", async () => {
+    const seen = serve({ "/openapi": spec, "/items/PART003/next-lot": { lot: { lotLabel: "LOT-111F92EF" } } });
+    renderWithApp(<ApiPage />, "/api");
+    const endpoint = (await screen.findByTestId("endpoint"));
+    await userEvent.click(endpoint.querySelector("summary")!);
+    expect(endpoint.querySelector("pre")).toHaveTextContent("/api/rushdesk/v1/items/PART003/next-lot?minDays=21");
+    await userEvent.click(endpoint.querySelector("button")!);
+    expect(await screen.findByLabelText("Response of /v1/items/{id}/next-lot")).toHaveTextContent("LOT-111F92EF");
+    expect(seen.some((u) => u.includes("/items/PART003/next-lot") && u.includes("minDays=21"))).toBe(true);
   });
 });

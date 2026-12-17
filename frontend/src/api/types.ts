@@ -129,8 +129,11 @@ export interface Pick { basket: ItemInfo; quantity: number; asOf: string; minShe
 
 export interface HumidityPoint { t: string; rh: number; temp: number | null; forecast: boolean }
 export interface Zone { zoneId: string; zone: string; exposure: number; lots: number; units: number; atRiskLots: number; atRiskUnits: number; zoneRh: number | null }
+export interface FeedStatus {
+  status: "ok" | "stale" | "empty"; latest: string | null; hoursBehind: number | null; source: string | null; readings: number; message: string;
+}
 export interface Humidity {
-  asOf: string; location: string; readings: number;
+  asOf: string; location: string; readings: number; feed?: FeedStatus;
   limits: { high: number; critical: number; hours: number; horizonHours: number };
   series: HumidityPoint[]; spells: Spell[]; zones: Zone[];
 }
@@ -159,6 +162,19 @@ export interface ReceiptSim {
   gained: PlanChange[]; gainedCount: number; lost: PlanChange[]; lostCount: number;
   stillBlocked: { lines: number; byPart: { item: string; lines: number }[] };
   receiptId: string; note: string; error?: string; message?: string;
+}
+
+export interface HoldCandidate {
+  label: string; lotId: string; units: number; expires: string | null; lostLines: number; lostOrders: number; lostValue: number;
+}
+export interface HoldSim {
+  asOf: string; item: ItemInfo; policy: { minShelfDays: number; horizonDays: number; includeInbound: boolean };
+  before: PlanTotals; note: string; error?: string; message?: string;
+  candidates?: HoldCandidate[]; candidateCount?: number;
+  lot?: { label: string; lotId: string; units: number; expires: string | null };
+  after?: PlanTotals; loss?: { orders: number; lines: number; value: number };
+  lost?: PlanChange[]; lostCount?: number; gainedCount?: number;
+  stillBlocked?: { lines: number; byPart: { item: string; lines: number }[] };
 }
 
 export interface DelayPoint {

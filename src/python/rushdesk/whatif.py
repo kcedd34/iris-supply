@@ -64,7 +64,7 @@ def stock_entries(execute, warehouse: str) -> list[dict]:
     out = []
     for lot in lots_mod.load_lots(execute, warehouse):
         if lot["available"] > 0:
-            out.append({"part": lot["productId"], "label": lot["lotLabel"], "left": lot["available"],
+            out.append({"part": lot["productId"], "label": lot["lotLabel"], "lotId": lot["lotId"], "left": lot["available"],
                         "from": date.min, "expires": lot["expires"], "source": "stock"})
     return out
 
@@ -241,6 +241,73 @@ def receipt_id(body: dict) -> str:
     """A short fingerprint of the inputs and the outcome, so a downloaded receipt can be matched to a rerun."""
     core = {k: body[k] for k in ("asOf", "policy", "receipt", "before", "after", "gain")}
     return "RCT-" + hashlib.sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:10].upper()
+
+
+# ------------------------------------------------------------------------------------------------- hold a lot
+
+MAX_CANDIDATES = 40
+
+
+def _without_lot(supply: list[dict], item: str, entry: dict) -> list[dict]:
+    return [e for e in supply if e is not entry]
+
+
+def _hold_effect(before: list[dict], after: list[dict]) -> dict:
+    old, new = _by_line(before), _by_line(after)
+    lost = [new[k] for k in new if old[k]["covered"] and not new[k]["covered"]]
+    gained = [new[k] for k in new if new[k]["covered"] and not old[k]["covered"]]
+    return {"lost": lost, "gained": gained, "lostOrders": len({r["order"] for r in lost}),
+            "lostValue": round(sum(r["value"] for r in lost) - sum(r["value"] for r in gained), 2)}
+
+
+def simulate_hold(execute: Callable[..., Iterable], as_of: str, cfg: dict, item: str, lot: str | None = None,
+                  min_days: int | None = None, horizon_days: int = DEFAULT_HORIZON_DAYS,
+                  include_inbound: bool = False) -> tuple[int, dict]:
+    """What happens to the open orders if one lot is put on quality hold (an inspection, a damaged pallet).
+
+    With ``lot`` the answer is the orders that lose their cover. Without it, every lot of the item is tried and ranked
+    by the value that would be lost, which is the order to inspect them in.
+    """
+    if not item:
+        return 400, {"error": "bad_request", "message": "item is required, for example PART001"}
+    info = lots_mod.item_info(execute, item)
+    if info is None:
+        return 404, {"error": "item_not_found", "message": f"No item with id '{item}'.", "item": item}
+    stamp, days, now, lines, boms = _context(execute, as_of, cfg, min_days, horizon_days)
+    supply = stock_entries(execute, cfg["warehouse"]) + (inbound_entries(execute, now) if include_inbound else [])
+    entries = [e for e in supply if e["part"] == item and e["source"] == "stock"]
+    before = allocate(lines, boms, supply, stamp, days)
+    body = {"asOf": lots_mod.fmt(stamp), "item": info,
+            "policy": {"minShelfDays": days, "horizonDays": horizon_days, "includeInbound": include_inbound},
+            "before": totals(before),
+            "note": "A read-only simulation. Nothing is reserved, held or written to SCO."}
+    if lot:
+        entry = next((e for e in entries if lot in (e["label"], e.get("lotId"))), None)
+        if entry is None:
+            return 404, {"error": "lot_not_found", "message": f"Item {item} has no lot '{lot}' in stock.", "item": item, "lot": lot}
+        after = allocate(lines, boms, _without_lot(supply, item, entry), stamp, days)
+        effect = _hold_effect(before, after)
+        body.update({
+            "lot": {"label": entry["label"], "lotId": entry.get("lotId"), "units": entry["left"],
+                    "expires": None if entry["expires"] is None else lots_mod.fmt(entry["expires"])},
+            "after": totals(after),
+            "loss": {"orders": effect["lostOrders"], "lines": len(effect["lost"]) - len(effect["gained"]), "value": effect["lostValue"]},
+            "lost": [_change(r) for r in effect["lost"][:MAX_CHANGES]], "lostCount": len(effect["lost"]),
+            "gainedCount": len(effect["gained"]),
+            "stillBlocked": _still_blocked(after, item),
+        })
+        return 200, body
+    ranked = []
+    for entry in entries:
+        effect = _hold_effect(before, allocate(lines, boms, _without_lot(supply, item, entry), stamp, days))
+        ranked.append({"label": entry["label"], "lotId": entry.get("lotId"), "units": entry["left"],
+                       "expires": None if entry["expires"] is None else lots_mod.fmt(entry["expires"]),
+                       "lostLines": len(effect["lost"]) - len(effect["gained"]), "lostOrders": effect["lostOrders"],
+                       "lostValue": effect["lostValue"]})
+    ranked.sort(key=lambda c: (-c["lostValue"], -c["lostLines"], c["label"]))
+    body["candidates"] = ranked[:MAX_CANDIDATES]
+    body["candidateCount"] = len(ranked)
+    return 200, body
 
 
 # --------------------------------------------------------------------------------------------- delay test

@@ -18,6 +18,9 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 {
 <Routes>
   <Route Url="/v1/health" Method="GET" Call="Health"/>
+  <Route Url="/v1/auth/config" Method="GET" Call="AuthConfig"/>
+  <Route Url="/v1/auth/login" Method="POST" Call="Login"/>
+  <Route Url="/v1/auth/me" Method="GET" Call="Me"/>
   <Route Url="/v1/meta" Method="GET" Call="Meta"/>
   <Route Url="/v1/openapi" Method="GET" Call="OpenApi"/>
   <Route Url="/v1/brief" Method="GET" Call="Brief"/>
@@ -36,12 +39,60 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/v1/kpis" Method="GET" Call="Kpis"/>
   <Route Url="/v1/simulate/receipt" Method="GET" Call="SimulateReceipt"/>
   <Route Url="/v1/simulate/delay" Method="GET" Call="SimulateDelay"/>
+  <Route Url="/v1/simulate/hold" Method="GET" Call="SimulateHold"/>
   <Route Url="/v1/shortage" Method="GET" Call="Shortage"/>
   <Route Url="/v1/actions/:id/track" Method="POST" Call="TrackAction"/>
   <Route Url="/v1/issues/:uid/close" Method="POST" Call="CloseIssue"/>
   <Route Url="/v1/issues/:uid/reopen" Method="POST" Call="ReopenIssue"/>
   <Route Url="/v1/production" Method="GET" Call="Production"/>
 </Routes>
+}
+
+/// Every route except the public ones (health, the API description, the sign-in itself) needs a signed token, and routes that
+/// change something need a manager. The rule lives in rushdesk/auth.py; ^RushDesk.Config("auth")="off" switches it off.
+ClassMethod OnPreDispatch(pUrl As %String, pMethod As %String, ByRef pContinue As %Boolean) As %Status
+{
+    if ##class(RushDesk.Config).Get("auth")="off" quit $$$OK
+    set result={}.%FromJSON(##class(RushDesk.API.Service).Auth("check",{"authorization":(%request.GetCgiEnv("HTTP_AUTHORIZATION")),"method":(pMethod),"path":(pUrl)}.%ToJSON()))
+    if result.status=200 quit $$$OK
+    set pContinue=0
+    do ..Reply(result)
+    quit $$$OK
+}
+
+/// Writes a {"status","body"} answer of the sign-in service with its HTTP status.
+ClassMethod Reply(result As %DynamicObject) As %Status [ Private ]
+{
+    set %response.Status=..StatusLine(result.status)
+    if result.status=429 do %response.SetHeader("Retry-After",result.body.retryAfter)
+    do %response.SetHeader("Cache-Control","no-store")
+    write result.body.%ToJSON()
+    quit $$$OK
+}
+
+ClassMethod StatusLine(code As %Integer) As %String [ Private ]
+{
+    quit code_" "_$case(code,200:"OK",400:"Bad Request",401:"Unauthorized",403:"Forbidden",429:"Too Many Requests",:"Error")
+}
+
+/// Whether sign-in is on, and the demo accounts to show on the sign-in screen. Public.
+ClassMethod AuthConfig() As %Status
+{
+    quit ..Reply({}.%FromJSON(##class(RushDesk.API.Service).Auth("config")))
+}
+
+/// Exchanges a user name and password for a signed token.
+ClassMethod Login() As %Status
+{
+    set text=$select($isobject(%request.Content):%request.Content.Read(10000),1:"")
+    try { set body={}.%FromJSON($select(text="":"{}",1:text)) } catch { set body={} }
+    quit ..Reply({}.%FromJSON(##class(RushDesk.API.Service).Auth("login",{"username":(body.username),"password":(body.password)}.%ToJSON())))
+}
+
+/// The user a token belongs to, or 401.
+ClassMethod Me() As %Status
+{
+    quit ..Reply({}.%FromJSON(##class(RushDesk.API.Service).Auth("me",{"authorization":(%request.GetCgiEnv("HTTP_AUTHORIZATION"))}.%ToJSON())))
 }
 
 ClassMethod Health() As %Status
@@ -143,6 +194,13 @@ ClassMethod SimulateReceipt() As %Status
 {
     quit ..Answer("simulate-receipt",{"item":(..Param("item")),"qty":(..Param("qty")),"arrives":(..Param("arrives")),"expires":(..Param("expires")),
         "minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays")),"inbound":(..Param("inbound"))})
+}
+
+/// What happens to the open orders if one lot is put on quality hold; without a lot, every lot of the item ranked.
+ClassMethod SimulateHold() As %Status
+{
+    quit ..Answer("simulate-hold",{"item":(..Param("item")),"lot":(..Param("lot")),"minDays":(..Param("minDays")),
+        "horizonDays":(..Param("horizonDays")),"inbound":(..Param("inbound"))})
 }
 
 /// The parts that keep order lines from shipping if the shipments on the road slip, and who could still deliver in time.
@@ -261,12 +319,15 @@ ClassMethod StatusFor(error As %String) As %String [ Private ]
 {
     quit $case(error,
         "item_not_found":"404 Not Found",
+        "lot_not_found":"404 Not Found",
         "supplier_not_found":"404 Not Found",
         "no_eligible_lot":"404 Not Found",
         "no_bill_of_materials":"404 Not Found",
         "issue_not_found":"404 Not Found",
         "action_not_found":"404 Not Found",
         "bad_request":"400 Bad Request",
+        "unauthorized":"401 Unauthorized",
+        "forbidden":"403 Forbidden",
         :"500 Internal Server Error")
 }
 
@@ -285,15 +346,96 @@ XData Spec [ MimeType = application/json ]
  "info": {
   "title": "RushDesk API",
   "version": "1.1.0",
-  "description": "Decisions for the Monday morning at CrunchCo's warehouse, on top of InterSystems Supply Chain Orchestrator. Every route is read-only except POST /v1/humidity/refresh and the three POST routes that track, close or reopen an issue. Times are the warehouse's local time. Paths below are relative to /api/rushdesk."
+  "description": "Decisions for the Monday morning at CrunchCo's warehouse, on top of InterSystems Supply Chain Orchestrator. Every route except health, this description and the sign-in needs `Authorization: Bearer <token>` from POST /v1/auth/login. Every route is read-only except POST /v1/humidity/refresh and the three POST routes that track, close or reopen an issue, which need a manager account. Times are the warehouse's local time. Paths below are relative to /api/rushdesk."
  },
  "servers": [
   {
    "url": "/api/rushdesk"
   }
  ],
+ "components": {
+  "securitySchemes": {
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "The token returned by POST /v1/auth/login. It is valid for 12 hours."
+   }
+  }
+ },
+ "security": [
+  {
+   "bearer": []
+  }
+ ],
  "paths": {
-"/v1/simulate/receipt": {
+"/v1/auth/config": {
+  "get": {
+   "summary": "Whether sign-in is on, and the demo accounts",
+   "description": "Public. `accounts` lists the demo accounts that still use their demo password, so the sign-in screen can offer them.",
+   "security": [],
+   "responses": {
+    "200": {
+     "description": "Sign-in settings"
+    }
+   }
+  }
+ },
+ "/v1/auth/login": {
+  "post": {
+   "summary": "Sign in",
+   "description": "Send `{\"username\":\"demo\",\"password\":\"demo\"}`. Returns a signed token for the `Authorization: Bearer` header, the user and the expiry. Five wrong passwords lock the account for five minutes (429).",
+   "security": [],
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "username": {
+         "type": "string",
+         "example": "demo"
+        },
+        "password": {
+         "type": "string",
+         "example": "demo"
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Signed in"
+    },
+    "400": {
+     "description": "Missing user name or password"
+    },
+    "401": {
+     "description": "Wrong user name or password"
+    },
+    "429": {
+     "description": "Locked after too many wrong passwords"
+    }
+   }
+  }
+ },
+ "/v1/auth/me": {
+  "get": {
+   "summary": "The signed-in user",
+   "description": "The user and role a token belongs to.",
+   "responses": {
+    "200": {
+     "description": "The user"
+    },
+    "401": {
+     "description": "No token, or it expired"
+    }
+   }
+  }
+ },
+ "/v1/simulate/receipt": {
   "get": {
    "summary": "What a receipt would change",
    "description": "Covers the open store orders due within `horizonDays` twice, once with the stock on hand and once with a hypothetical receipt, and returns the order lines that start to ship, the lines that give way, what still blocks orders and a fingerprint (`receiptId`). A receipt can ship from its arrival date until `minDays` before it expires; with exactly `minDays` left on arrival it ships that day only. Read-only: nothing is reserved or written.",
@@ -431,6 +573,78 @@ XData Spec [ MimeType = application/json ]
    "responses": {
     "200": {
      "description": "Blocked lines and the parts behind them"
+    }
+   }
+  }
+ },
+ "/v1/simulate/hold": {
+  "get": {
+   "summary": "What a quality hold on one lot would cost",
+   "description": "Covers the open store orders due within `horizonDays` with every lot on the shelf, then again without one lot, and returns the order lines that lose their cover. Without `lot`, every in-stock lot of the item is tried and ranked by the order value that would be lost, which is the order to inspect them in. Read-only: nothing is held, reserved or written.",
+   "parameters": [
+    {
+     "name": "item",
+     "in": "query",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "example": "PART002"
+     },
+     "description": "The part whose lot is held."
+    },
+    {
+     "name": "lot",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "LOT-BC683E3B"
+     },
+     "description": "Lot label or id. Leave empty to rank every lot of the item."
+    },
+    {
+     "name": "inbound",
+     "in": "query",
+     "schema": {
+      "type": "boolean",
+      "default": false
+     },
+     "description": "Count the shipments on the road as supply too."
+    },
+    {
+     "name": "minDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     }
+    },
+    {
+     "name": "horizonDays",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 21
+     }
+    },
+    {
+     "name": "asOf",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "example": "2026-12-11 09:00:00"
+     },
+     "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot (Friday, Dec 11, 2026 09:00)."
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The loss, or the ranked lots"
+    },
+    "400": {
+     "description": "Missing item"
+    },
+    "404": {
+     "description": "Unknown item or lot"
     }
    }
   }
@@ -1126,7 +1340,7 @@ XData Spec [ MimeType = application/json ]
   "/v1/humidity": {
    "get": {
     "summary": "Hourly humidity, damp spells and exposure by warehouse zone",
-    "description": "",
+    "description": "`feed` says whether the stored readings reach the as-of moment (`ok`), stopped hours earlier (`stale`) or are missing (`empty`), so a quiet forecast is not mistaken for dry air.",
     "parameters": [
      {
       "name": "asOf",

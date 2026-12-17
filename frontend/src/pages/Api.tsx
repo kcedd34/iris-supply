@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useOpenApi } from "../api/hooks";
+import type { OpenApiOperation, OpenApiParam } from "../api/hooks";
 import { API, get } from "../api/client";
 import { useAsOf } from "../state/asof";
 import { Callout, Card, CardHead, PageHead } from "../ui/Primitives";
@@ -11,6 +13,78 @@ const SCO_USES = [
   ["SCO inventory data", "Lots come from SC_Data.ProductInventory. Zones, placements and contacts extend the data model as custom objects."],
   ["IRIS REST API", "Everything on this site is served by /api/rushdesk. The OpenAPI description is linked below."],
 ];
+
+
+const startValue = (p: OpenApiParam, asOf?: string): string => {
+  if (p.name === "asOf") return asOf ?? "";
+  const v = p.schema?.example ?? p.schema?.default;
+  return v == null ? "" : String(v);
+};
+
+function Endpoint({ path, op }: { path: string; op: OpenApiOperation }) {
+  const { asOf } = useAsOf();
+  const params = op.parameters ?? [];
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(params.map((p) => [p.name, startValue(p, asOf)])));
+  const [out, setOut] = useState("");
+  const [busy, setBusy] = useState(false);
+  const route = path.replace(/^\/v1/, "").replace(/\{(\w+)\}/g, (_, n: string) => encodeURIComponent(values[n] ?? ""));
+  const query = Object.fromEntries(params.filter((p) => p.in === "query" && values[p.name]).map((p) => [p.name, values[p.name]]));
+  const search = new URLSearchParams(query).toString();
+  const url = `${API}${route}${search ? `?${search}` : ""}`;
+  const missing = params.some((p) => p.in === "path" && !values[p.name]);
+  const send = async () => {
+    setBusy(true);
+    try {
+      setOut(JSON.stringify(await get<unknown>(route, query, true), null, 2));
+    } catch (error) {
+      setOut(String(error instanceof Error ? error.message : error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="endpoint" data-testid="endpoint">
+      <summary><span className="verb">GET</span> <code>{path}</code> <span className="muted">{op.summary}</span></summary>
+      <div className="stack" style={{ gap: 10, padding: "10px 0 4px" }}>
+        {op.description && <p className="small">{op.description}</p>}
+        {params.length > 0 && (
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            {params.map((p) => (
+              <div className="field" key={p.name}>
+                <label htmlFor={`ep-${path}-${p.name}`}>{p.name}{p.required || p.in === "path" ? " (required)" : ""}</label>
+                <input id={`ep-${path}-${p.name}`} className="input" value={values[p.name] ?? ""} title={p.description}
+                  onChange={(e) => setValues({ ...values, [p.name]: e.target.value })} />
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="row"><button className="btn btn-primary btn-sm" onClick={send} disabled={busy || missing}>Send request</button></div>
+        <pre className="mono small codebox">curl -s "{window.location.origin}{url}"</pre>
+        {out && <pre aria-label={`Response of ${path}`} className="mono small codebox" style={{ maxHeight: 320 }}>{out}</pre>}
+      </div>
+    </details>
+  );
+}
+
+function Explorer() {
+  const spec = useOpenApi();
+  const paths = Object.entries(spec.data?.paths ?? {});
+  const readable = paths.filter(([, ops]) => ops.get);
+  const writes = paths.filter(([p, ops]) => !ops.get && !p.startsWith("/v1/auth/"));
+  return (
+    <Card>
+      <CardHead title="Every endpoint" note={spec.data ? `${spec.data.info.title} ${spec.data.info.version}. Open one, change the values and send it.` : "Read from the OpenAPI description."} />
+      <div className="card-body stack" style={{ gap: 6 }}>
+        {spec.isLoading && <p className="muted">Loading the API description…</p>}
+        {spec.isError && <p className="muted">The API description could not be loaded.</p>}
+        {readable.map(([path, ops]) => <Endpoint key={path} path={path} op={ops.get} />)}
+        {writes.length > 0 && (
+          <p className="small muted">These routes change SCO, so they are not offered here: {writes.map(([p, o]) => `${Object.keys(o)[0].toUpperCase()} ${p}`).join(", ")}.</p>
+        )}
+      </div>
+    </Card>
+  );
+}
 
 export function ApiPage() {
   const { asOf } = useAsOf();
@@ -48,6 +122,7 @@ export function ApiPage() {
           <p className="small"><a href={`${API}/openapi`}>OpenAPI description (JSON)</a></p>
         </div>
       </Card>
+      <Explorer />
       <Card>
         <CardHead title="What this uses from Supply Chain Orchestrator" />
         <div className="card-body table-wrap">

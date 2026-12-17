@@ -27,7 +27,8 @@ zpm "load /tmp/module/ -v"
 halt
 OS
 for i in $(seq 1 20); do
-  out=$(docker exec "$NAME" curl -sf http://localhost:52773/api/rushdesk/v1/items/PART003/next-lot || true)
+  # The API asks for a sign-in: take a token as the demo manager, then call the next-lot API with it.
+  out=$(docker exec "$NAME" sh -c 'T=$(curl -sf -X POST -H "Content-Type: application/json" -d "{\"username\":\"demo\",\"password\":\"demo\"}" http://localhost:52773/api/rushdesk/v1/auth/login | sed -n "s/.*\"token\":\"\([^\"]*\)\".*/\1/p"); curl -sf -H "Authorization: Bearer $T" http://localhost:52773/api/rushdesk/v1/items/PART003/next-lot' || true)
   echo "$out" | grep -q LOT-111F92EF && { echo "IPM install verified: next lot is LOT-111F92EF"; exit 0; }
   sleep 3
 done

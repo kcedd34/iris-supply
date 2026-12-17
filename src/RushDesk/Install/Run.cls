@@ -24,6 +24,7 @@ ClassMethod Run(withData As %Boolean = 1) As %Status
     do ..Step("analytics dashboard",##class(RushDesk.Install.Dashboard).Run())
     do ..Step("web applications",##class(RushDesk.Install.WebApp).Run())
     do ..Step("privileges",##class(RushDesk.Install.Privileges).Run())
+    do ..Step("sign-in accounts",##class(RushDesk.Install.Users).Seed())
     do ..Step("accounts",##class(RushDesk.Install.Security).Relax())
     quit $$$OK
 }

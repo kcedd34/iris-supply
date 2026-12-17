@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "./client";
 import type {
-  Brief, DelaySim, Shortage, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
+  Brief, DelaySim, HoldSim, Shortage, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
   RefreshResult, Sales, SupplierDetail, Supplier, RevenueRow,
 } from "./types";
 
@@ -90,6 +90,15 @@ export const useReceiptSim = (q: ReceiptQuery, asOf?: string) =>
     placeholderData: (previous) => previous,
   });
 
+export const useHoldSim = (item: string, lot: string, minDays: number, asOf?: string) =>
+  useQuery({
+    queryKey: ["sim-hold", item, lot, minDays, asOf],
+    queryFn: () => get<HoldSim>("/simulate/hold", { item, lot, minDays, asOf }, true),
+    enabled: !!item,
+    staleTime: STALE,
+    placeholderData: (previous) => previous,
+  });
+
 export const useDelaySim = (supplier: string, minDays: number, asOf?: string) =>
   useQuery({
     queryKey: ["sim-delay", supplier, minDays, asOf],
@@ -121,3 +130,9 @@ export function useIssueActions(asOf?: string) {
     reopen: useMutation({ mutationFn: (uid: string) => post<{ uid: string }>(`/issues/${encodeURIComponent(uid)}/reopen`), onSuccess: done }),
   };
 }
+
+export interface OpenApiParam { name: string; in: string; required?: boolean; description?: string; schema?: { type?: string; default?: unknown; example?: unknown } }
+export interface OpenApiOperation { summary?: string; description?: string; parameters?: OpenApiParam[] }
+export interface OpenApiDoc { info: { title: string; version: string }; paths: Record<string, Record<string, OpenApiOperation>> }
+
+export const useOpenApi = () => useQuery({ queryKey: ["openapi"], queryFn: () => get<OpenApiDoc>("/openapi"), staleTime: 10 * 60_000 });

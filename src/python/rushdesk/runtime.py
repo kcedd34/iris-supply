@@ -5,7 +5,10 @@ import json
 
 from datetime import timedelta
 
-from . import brief, delivery, humidity, lots, whatif
+import time
+from collections.abc import MutableMapping
+
+from . import auth, brief, delivery, humidity, lots, whatif
 
 PRESETS = [
     {"id": "snapshot", "label": "Friday Dec 11, 09:00", "asOf": "2026-12-11 09:00:00",
@@ -30,6 +33,7 @@ def _config() -> dict:
         "humidityHigh": float(get("humidityHigh")), "humidityCritical": float(get("humidityCritical")),
         "humidityHours": int(get("humidityHours")), "humidityHorizonHours": int(get("humidityHorizonHours")),
         "clock": get("clock"), "weatherMode": get("weatherMode"),
+        "auth": get("auth") or "on", "authHint": get("authHint") or "on",
     }
 
 
@@ -100,6 +104,11 @@ def handle(name: str, params: dict, as_of: str, cfg: dict, execute=_execute, spe
         _, body = whatif.shortage(execute, as_of, cfg, min_days, _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS),
                                   _int(params.get("slipDays"), 0))
         return body
+    if name == "simulate-hold":
+        _, body = whatif.simulate_hold(
+            execute, as_of, cfg, params.get("item"), params.get("lot") or None, min_days,
+            _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS), str(params.get("inbound")).lower() == "true")
+        return body
     if name == "orders":
         return {"asOf": as_of, **brief.sales(execute, as_of)}
     if name == "revenue":
@@ -113,7 +122,8 @@ def handle(name: str, params: dict, as_of: str, cfg: dict, execute=_execute, spe
                 "limits": {"high": cfg["humidityHigh"], "critical": cfg["humidityCritical"], "hours": cfg["humidityHours"],
                            "horizonHours": cfg["humidityHorizonHours"]},
                 "series": humidity.chart(readings, as_of), "spells": spells,
-                "zones": humidity.zone_summary(lots_in_stock, spells), "readings": len(readings)}
+                "zones": humidity.zone_summary(lots_in_stock, spells), "readings": len(readings),
+                "feed": humidity.feed_status(readings, as_of)}
     return {"error": "unknown_query", "message": name}
 
 
@@ -128,3 +138,73 @@ def call(name: str, params_json: str, as_of: str) -> str:
 
 def rebuild_delivery() -> int:
     return delivery.rebuild(_execute, 0)
+
+
+# ------------------------------------------------------------------------------------------------- sign-in
+
+class GlobalStore(MutableMapping):
+    """The auth module's mapping, kept in the global ^RushDesk.Auth."""
+
+    def __init__(self):
+        self._g = _iris().gref("^RushDesk.Auth")
+
+    def __getitem__(self, key):
+        value = self._g[key]
+        if value is None:
+            raise KeyError(key)
+        return value
+
+    def __setitem__(self, key, value):
+        self._g[key] = value
+
+    def __delitem__(self, key):
+        if self._g[key] is None:
+            raise KeyError(key)
+        self._g.kill([key])
+
+    def __iter__(self):
+        key = self._g.order([""])
+        while key is not None and key != "":
+            yield key
+            key = self._g.order([key])
+
+    def __len__(self):
+        return sum(1 for _ in self)
+
+
+def auth_handle(action: str, params: dict, store, mode: str, hint: str, now: float) -> dict:
+    """One sign-in step. Returns {"status": http status, "body": json}. Injectable for tests."""
+    on = mode != "off"
+    if action == "config":
+        body = {"enabled": on}
+        if on and hint != "off":
+            # Only accounts that still use their demo password are shown; once it is changed the hint disappears.
+            body["accounts"] = [{"name": n, "password": p, "role": r} for n, p, r in auth.DEMO_USERS
+                                if f"user|{n}" in store and auth.verify_password(p, json.loads(store[f"user|{n}"])["hash"])]
+        return {"status": 200, "body": body}
+    if action == "seed":
+        return {"status": 200, "body": {"created": auth.seed(store)}}
+    if action == "setuser":
+        try:
+            return {"status": 200, "body": auth.set_user(store, params.get("name"), params.get("password", ""), params.get("role", "viewer"))}
+        except ValueError as err:
+            return {"status": 400, "body": {"error": "bad_request", "message": str(err)}}
+    if not on:
+        user = {"name": "open", "role": "manager", "expiresAt": None}
+        return {"status": 200, "body": {"user": user}} if action in ("me", "check") else {"status": 400, "body": {"error": "auth_off", "message": "Sign-in is switched off."}}
+    if action == "login":
+        status, body = auth.login(store, params.get("username"), params.get("password"), now)
+        return {"status": status, "body": body}
+    if action == "me":
+        user = auth.verify_token(store, auth._bearer(params.get("authorization")), now)
+        return {"status": 200, "body": {"user": user}} if user else {"status": 401, "body": {"error": "unauthorized", "message": "Sign in to use RushDesk."}}
+    if action == "check":
+        status, body, user = auth.check(store, params.get("authorization"), params.get("method", "GET"), params.get("path", "/"), now)
+        return {"status": status, "body": body or {"user": user}}
+    return {"status": 400, "body": {"error": "bad_request", "message": f"unknown sign-in step {action}"}}
+
+
+def auth_call(action: str, params_json: str) -> str:
+    params = json.loads(params_json or "{}")
+    cfg = _config()
+    return json.dumps(auth_handle(action, params, GlobalStore(), cfg["auth"], cfg["authHint"], time.time()))

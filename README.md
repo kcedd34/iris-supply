@@ -9,8 +9,9 @@
 - **Next-expiring lot API:** `GET /api/rushdesk/v1/items/{id}/next-lot` returns the in-stock lot that expires next, skipping expired lots and lots inside the three-week shipping window.
 - **Humidity alerts:** hourly weather for the warehouse is ingested through the SCO production, and every damp spell becomes an SCO issue that names the lots to move.
 - **Warehouse dashboard:** a web interface for Sam, plus an InterSystems IRIS BI dashboard over the SCO cubes. Today's list is ranked by the money at stake, and an item can be marked done, which closes its SCO issue.
-- **What if:** test a receipt (does it ship, and which orders does it free?), a late supplier (how many days before orders break?) or fix a shortage (which part is missing and which supplier can still deliver it in time?) before deciding. Nothing is written to SCO.
-- **Copy as text:** the *Do these first* list as a standup message, with who to call and a draft for the supplier.
+- **What if:** test a receipt (does it ship, and which orders does it free?), hold a lot for inspection (which orders lose their cover, and which lot to inspect first?), a late supplier (how many days before orders break?) or fix a shortage (which part is missing and which supplier can still deliver it in time?) before deciding. Nothing is written to SCO.
+- **Copy as text and Print:** the *Do these first* list as a standup message, or as one printed sheet with a box to tick for every action. Each headline number can be traced to its definition and counts.
+- **Sign-in:** a custom sign-in screen with a user name and a password, signed tokens, a read-only role and a lockout. Demo accounts: `demo` / `demo` and `guest` / `guest` (read only).
 - **Production errors:** errors, warnings and alerts of the SCO production by host and over time, also as an IRIS BI widget.
 - Works offline: if the weather service cannot be reached, a recorded series of real hourly readings is used.
 
@@ -20,13 +21,13 @@
 
 ## For judges: two minutes
 
-1. Open the demo: **http://109.123.244.170/** (no login). Video: **{{VIDEO_URL}}**.
+1. Open the demo: **http://109.123.244.170/** and sign in with **`demo` / `demo`** (the screen offers it with one click; `guest` / `guest` can only look). Video: **{{VIDEO_URL}}**.
 2. The **Monday brief** opens with the to-do list, biggest money at stake first. Press **Mark done** on an item and its SCO issue closes; **Reopen** undoes it.
 3. Open **Next lot**. The packer gets `LOT-111F92EF` for the cookies, with the aisle and bay. The line under it counts the five lots it skipped because they expire inside three weeks.
 4. Press **Monday Dec 14, 08:00** at the top. The brief now says the air is damp right now: a 37-hour storm with a 96% peak.
 5. Open **Humidity**, press **Show lots at risk** on a spell, then **Refresh weather**. The refresh runs the SCO production and reports which issues it created, refreshed or closed.
 6. Open **Issues**. The same alerts are in SCO Issue Management.
-7. Open **What if**. Press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held. On the second tab, delay the shipments and see after how many days orders break. On the third, **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it.
+7. Open **What if**. Press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held. On the second tab, delay the shipments and see after how many days orders break. On the second, **Hold a lot** ranks the lots of a part by what holding them would cost. On the fourth, **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it.
 8. Open **Production errors** for the errors and warnings of the SCO production, by host and over time.
 9. Press `Ctrl K` anywhere to jump to a supplier, an item or a page.
 
@@ -44,7 +45,7 @@ The first build downloads the SCO image (4 GB) and installs the application in a
 
 | What | Where |
 |---|---|
-| RushDesk | <http://localhost:8080> |
+| RushDesk | <http://localhost:8080>, sign in with `demo` / `demo` |
 | API description (OpenAPI) | <http://localhost:8080/api/rushdesk/v1/openapi> |
 | SCO Management Portal and APIs | <http://localhost:52773/csp/sys/UtilHome.csp>, user `SuperUser`, password `SYS` |
 | IRIS BI dashboard | <http://localhost:52773/csp/sys/exp/_DeepSee.UserPortal.DashboardViewer.zen?$NAMESPACE=SC&DASHBOARD=RushDesk/Warehouse.dashboard> |
@@ -54,8 +55,10 @@ Port 8080 taken? `RUSHDESK_PORT=8090 docker compose up -d --build`. Other settin
 Try the API without the interface:
 
 ```bash
-curl -s "http://localhost:8080/api/rushdesk/v1/items/PART003/next-lot"
-curl -s "http://localhost:8080/api/rushdesk/v1/items/PART003/next-lot?asOf=2026-12-26"
+TOKEN=$(curl -s -X POST -H 'Content-Type: application/json' -d '{"username":"demo","password":"demo"}' \
+  http://localhost:8080/api/rushdesk/v1/auth/login | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/rushdesk/v1/items/PART003/next-lot"
+curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/rushdesk/v1/items/PART003/next-lot?asOf=2026-12-26"
 ```
 
 ## What Sam gets
@@ -76,7 +79,7 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Build Your Own Dataset (3) | `data/extended/` adds warehouse zones, lot placements, supplier contacts and humidity sensitivity, generated by `scripts/generate_extended_dataset.py`. They load as SCO custom objects. | + |
 | Embedded Python (3) | Loader, delivery lead times, weather episodes, lot selection, the what-if engine and the brief are Python running inside IRIS: `src/python/rushdesk/` | + |
 | Docker Container Usage (2) | `Dockerfile`, `docker-compose.yml`; commands above | + |
-| Online Demo (2) | http://109.123.244.170/ , no credentials needed | + |
+| Online Demo (2) | http://109.123.244.170/ , sign in with `demo` / `demo` (or `guest` / `guest`, read only) | + |
 | Implement an InterSystems Community Idea (4) | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772), status *Community Opportunity*: an error statistics visualizer for the production. For Sam it answers "is the data behind this brief healthy?": the **Production errors** page (`/rushdesk/#/production`) shows errors, warnings and alerts per host, over time, and the most repeated messages. Also `GET /api/rushdesk/v1/production` and the KPI `RushDesk Production Errors` on the IRIS BI dashboard. | + |
 | Find a Bug in Supply Chain Orchestrator (up to 3) | [sco-bug-reports #63](https://github.com/intersystems-community/sco-bug-reports/issues/63) and [#64](https://github.com/intersystems-community/sco-bug-reports/issues/64), each with steps to reproduce on a clean container | + |
 | IPM Package Deployment (2) | {{IPM_STATUS}} | |
@@ -86,7 +89,7 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Second Article on Developer Community (1) | {{ARTICLE2_STATUS}} | |
 | Video (3) | {{VIDEO_URL}} | |
 
-IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. After publishing: `zpm "install rushdesk"`, then `curl localhost:52773/api/rushdesk/v1/health`.
+IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. After publishing: `zpm "install rushdesk"`. To check that it worked: `curl localhost:52773/api/rushdesk/v1/health` answers `"status":"ok"`, and signing in as `demo` / `demo` at `POST /api/rushdesk/v1/auth/login` returns a token that opens `/api/rushdesk/v1/items/PART003/next-lot` (it names `LOT-111F92EF`). The interface is at `http://localhost:52773/rushdesk/`.
 
 ## How it works
 
@@ -104,15 +107,16 @@ IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO 
 - The application lives in the `SC` namespace of the SCO image. Nothing in SCO is patched.
 - Every answer is evaluated **as of** a moment. The default is the dataset snapshot (Friday, December 11, 2026). The switcher at the top, or `?asOf=` on the API, moves the whole application.
 - Only the interface and the API are public. The SCO portal and its APIs stay on `127.0.0.1`.
+- The API needs a token from `POST /api/rushdesk/v1/auth/login`, except health, the OpenAPI description and the sign-in itself. Accounts, roles and how to switch sign-in off are in [DETAILS.md](DETAILS.md#sign-in).
 
 ## Tests
 
 | Suite | Command | Count |
 |---|---|---|
-| Python (business rules, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 130 |
-| ObjectScript (installed system: API, KPIs, issues, production) | `scripts/test-objectscript.sh` | 10 classes |
-| Interface components | `cd frontend && npm test` | 64 |
-| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 109 |
+| Python (business rules and sign-in, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 173 |
+| ObjectScript (installed system: API, sign-in, KPIs, issues, production) | `scripts/test-objectscript.sh` | 11 classes |
+| Interface components | `cd frontend && npm test` | 98 |
+| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 146 |
 
 ## Repository
 

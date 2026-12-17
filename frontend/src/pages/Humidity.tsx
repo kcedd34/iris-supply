@@ -4,6 +4,7 @@ import type { Spell } from "../api/types";
 import { HumidityChart } from "../charts/HumidityChart";
 import { count, dayTime, hoursText, pct } from "../lib/format";
 import { useAsOf } from "../state/asof";
+import { useAuth } from "../state/auth";
 import { Bar, Callout, Card, CardHead, Chip, Empty, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
 
 function SpellCard({ spell }: { spell: Spell }) {
@@ -54,6 +55,7 @@ export function HumidityPage() {
   const kpis = useKpis();
   const issues = useIssues();
   const refresh = useRefreshWeather(asOf);
+  const { canWrite } = useAuth();
   const damp = kpis.data?.kpis.find((k) => k.kpiName === "RushDeskDampHoursAhead");
   const humidityIssues = (issues.data?.items ?? []).filter((i) => i.category === "Humidity");
 
@@ -68,7 +70,8 @@ export function HumidityPage() {
         title="Humidity"
         lead="Damp air makes cookies go soft and candy canes sticky. RushDesk reads the weather for the warehouse, raises an SCO issue for every damp spell, and says which lots to move."
         right={
-          <button className="btn btn-primary" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+          <button className="btn btn-primary" onClick={() => refresh.mutate()} disabled={refresh.isPending || !canWrite}
+            title={canWrite ? undefined : "Your account can look but not change anything."}>
             {refresh.isPending ? "Reading the weather…" : "Refresh weather"}
           </button>
         }
@@ -84,15 +87,19 @@ export function HumidityPage() {
         </Callout>
       )}
 
+      {data.feed && data.feed.status !== "ok" && (
+        <Callout tone="warn"><span data-testid="feed-warning"><strong>{data.feed.status === "empty" ? "No weather data." : "The weather feed is behind."}</strong> {data.feed.message}</span></Callout>
+      )}
+
       <div className="stats">
-        <Stat label="Peak humidity ahead" value={peak == null ? "Dry" : pct(peak)} tone={peak == null ? "good" : peak >= data.limits.critical ? "poor" : "watch"} note={`Alert at ${data.limits.high}%, critical at ${data.limits.critical}%`} />
+        <Stat label="Peak humidity ahead" value={peak == null ? (data.feed && data.feed.status !== "ok" ? "No data" : "Dry") : pct(peak)} tone={peak == null ? (data.feed && data.feed.status !== "ok" ? "watch" : "good") : peak >= data.limits.critical ? "poor" : "watch"} note={`Alert at ${data.limits.high}%, critical at ${data.limits.critical}%`} />
         <Stat label="Damp spells" value={count(data.spells.length)} tone={data.spells.length ? "watch" : "good"} note={`In the next ${data.limits.horizonHours} hours, or running now`} />
         <Stat label="Damp hours ahead" value={damp?.values?.[0]?.value != null ? String(damp.values[0].value) : "-"} tone="none" note="SCO Business KPI RushDeskDampHoursAhead, all forecast hours" />
         <Stat label="Open humidity issues" value={count(humidityIssues.length)} tone={humidityIssues.length ? "watch" : "good"} note="In SCO Issue Management" />
       </div>
 
       <Card>
-        <CardHead title="Hourly humidity at the warehouse" note={`${data.location}, ${count(data.readings)} readings stored as SCO data`} />
+        <CardHead title="Hourly humidity at the warehouse" note={`${data.location}, ${count(data.readings)} readings stored as SCO data${data.feed ? `. Feed: ${data.feed.status === "ok" ? "current" : data.feed.status}.` : ""}`} />
         <div className="card-body">
           <HumidityChart series={data.series} high={data.limits.high} critical={data.limits.critical} asOf={data.asOf} spells={data.spells} />
           <details className="small" style={{ marginTop: 10 }}>

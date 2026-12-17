@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useDelaySim, useItems, useMeta, useReceiptSim, useShortage, useSuppliers } from "../api/hooks";
-import type { DelaySim, PlanChange, ReceiptSim, ShortagePart } from "../api/types";
+import { useDelaySim, useHoldSim, useItems, useMeta, useReceiptSim, useShortage, useSuppliers } from "../api/hooks";
+import type { DelaySim, HoldSim, PlanChange, ReceiptSim, ShortagePart } from "../api/types";
 import { count, dateOnly, money, plural, shortDate } from "../lib/format";
 import { useAsOf } from "../state/asof";
 import { Bar, Callout, Card, CardHead, Chip, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
@@ -133,6 +133,106 @@ function ReceiptPanel() {
       </Card>
       {sim.isError && <ErrorBox error={sim.error} retry={() => sim.refetch()} />}
       {sim.data?.error ? <Callout tone="bad">{sim.data.message}</Callout> : sim.data ? <ReceiptResult sim={sim.data} names={names} /> : !sim.isError && <Skeleton height={220} />}
+    </div>
+  );
+}
+
+function HoldRanking({ sim, onPick }: { sim: HoldSim; onPick: (lot: string) => void }) {
+  const rows = sim.candidates ?? [];
+  const top = rows[0];
+  return (
+    <div className="stack" data-testid="hold-ranking">
+      <Callout tone={top && top.lostLines > 0 ? "warn" : "ok"}>
+        <span data-testid="hold-headline">
+          {rows.length === 0
+            ? <>No lot of {sim.item.name} is in stock, so there is nothing to hold.</>
+            : top.lostLines > 0
+              ? <>Inspect <strong>{top.label}</strong> first: holding it stops {plural(top.lostLines, "order line")} worth {money(top.lostValue)}. The other lots can be held without losing an order.</>
+              : <>Orders do not lean on any single lot of {sim.item.name}: the other lots cover them, so any one can be held for inspection.</>}
+        </span>
+      </Callout>
+      {rows.length > 0 && (
+        <Card>
+          <CardHead title="Lots of this part, in the order to inspect them" note="By the order value that would stop shipping if the lot were held" />
+          <div className="card-body table-wrap">
+            <table className="table">
+              <thead><tr><th>Lot</th><th className="num">Units</th><th>Expires</th><th className="num">Lines that stop</th><th className="num">Value</th><th><span className="sr-only">Action</span></th></tr></thead>
+              <tbody>
+                {rows.map((c) => (
+                  <tr key={c.lotId ?? c.label} data-testid="hold-row">
+                    <td><span className="mono">{c.label}</span></td>
+                    <td className="num">{count(c.units)}</td>
+                    <td>{c.expires ? shortDate(c.expires) : "-"}</td>
+                    <td className="num">{c.lostLines > 0 ? <Chip kind="poor">{count(c.lostLines)}</Chip> : <Chip kind="good">None</Chip>}</td>
+                    <td className="num">{c.lostValue > 0 ? money(c.lostValue) : "-"}</td>
+                    <td><button className="btn btn-sm" onClick={() => onPick(c.label)} aria-label={`Hold lot ${c.label}`}>Hold this lot</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(sim.candidateCount ?? 0) > rows.length && <p className="muted small">The {rows.length} most important of {sim.candidateCount} lots.</p>}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function HoldResult({ sim, onBack }: { sim: HoldSim; onBack: () => void }) {
+  const loss = sim.loss!;
+  const lot = sim.lot!;
+  const gained = sim.gainedCount ?? 0;
+  return (
+    <div className="stack" data-testid="hold-result">
+      <Callout tone={loss.lines > 0 ? "warn" : "ok"}>
+        <div className="stack" style={{ gap: 4 }}>
+          <strong data-testid="hold-headline">
+            {loss.lines > 0
+              ? <>Holding {lot.label} stops {plural(loss.lines, "order line")} worth {money(loss.value)}.</>
+              : <>Holding {lot.label} costs no order: the other lots cover everything it was feeding.</>}
+          </strong>
+          <span>{count(lot.units)} units{lot.expires ? `, expire ${shortDate(lot.expires)}` : ""}. {gained > 0 ? `${plural(sim.lostCount ?? 0, "line")} lose their cover and ${plural(gained, "other line")} pick up the stock this lot would have used. ` : ""}Release it and the plan goes back to the first number.</span>
+        </div>
+      </Callout>
+      <div className="stats">
+        <Stat label="Orders that can ship" value={`${count(sim.before.coveredOrders)} → ${count(sim.after!.coveredOrders)}`} tone={loss.orders > 0 ? "poor" : "good"} note={loss.orders > 0 ? `${plural(loss.orders, "order")} affected` : "No change"} />
+        <Stat label="Order value covered" value={`${money(sim.before.coveredValue)} → ${money(sim.after!.coveredValue)}`} tone={loss.value > 0 ? "poor" : "good"} note={loss.value > 0 ? `-${money(loss.value)}` : "No change"} />
+      </div>
+      <Changes rows={sim.lost ?? []} total={sim.lostCount ?? 0} label="Order lines that lose their cover" hint="Call these stores first if the hold goes ahead" />
+      <div className="row spread">
+        <p className="small muted" style={{ maxWidth: 620 }}>{sim.note}</p>
+        <button className="btn" onClick={onBack}>Back to all lots</button>
+      </div>
+    </div>
+  );
+}
+
+function HoldPanel() {
+  const [query] = useSearchParams();
+  const { asOf } = useAsOf();
+  const items = useItems();
+  const [item, setItem] = useState(query.get("item") || "PART002");
+  const [lot, setLot] = useState(query.get("lot") || "");
+  const [minDays, setMinDays] = useState(21);
+  const sim = useHoldSim(item, lot, minDays, asOf);
+  const options = useMemo(() => (items.data?.items ?? []).filter((i) => i.type === "Part" || i.id.startsWith("PART")).map((i) => ({ value: i.id, label: i.name, hint: i.id })), [items.data]);
+  return (
+    <div className="stack">
+      <Card>
+        <CardHead title="A lot to hold" note="A damaged pallet or a lot waiting for inspection cannot be packed. See which orders lose their cover before you decide." />
+        <div className="card-body">
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <div style={{ minWidth: 260, flex: "1 1 260px" }}>
+              <Combobox label="Part" options={options} value={item} onChange={(v) => { setItem(v); setLot(""); }} placeholder="Type a name or id, for example cookies" />
+            </div>
+            <Stepper label="Minimum shelf life (days)" value={minDays} min={0} max={120} step={7} onChange={setMinDays} />
+          </div>
+        </div>
+      </Card>
+      {sim.isError && <ErrorBox error={sim.error} retry={() => sim.refetch()} />}
+      {sim.data?.error ? <Callout tone="bad">{sim.data.message}</Callout>
+        : sim.data ? (sim.data.lot ? <HoldResult sim={sim.data} onBack={() => setLot("")} /> : <HoldRanking sim={sim.data} onPick={setLot} />)
+        : !sim.isError && <Skeleton height={220} />}
     </div>
   );
 }
@@ -283,16 +383,17 @@ function ShortagePanel() {
 
 export function WhatIfPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "delay" ? "delay" : params.get("tab") === "shortage" ? "shortage" : "receipt";
+  const raw = params.get("tab");
+  const tab = raw === "delay" || raw === "shortage" || raw === "hold" ? raw : "receipt";
   return (
     <div className="stack" style={{ gap: 20 }}>
       <PageHead title="What if" lead="Test a decision before you make it. Open store orders are covered oldest ship date first, each from the oldest lot that still has the shelf life it needs on the day it ships. Nothing is reserved or written to SCO." />
       <div role="tablist" className="tabs" aria-label="What-if tools">
-        {[["receipt", "A receipt arrives"], ["delay", "Shipments run late"], ["shortage", "Fix the shortage"]].map(([id, label]) => (
+        {[["receipt", "A receipt arrives"], ["hold", "Hold a lot"], ["delay", "Shipments run late"], ["shortage", "Fix the shortage"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => setParams(id === "receipt" ? {} : { tab: id })}>{label}</button>
         ))}
       </div>
-      {tab === "receipt" ? <ReceiptPanel /> : tab === "delay" ? <DelayPanel /> : <ShortagePanel />}
+      {tab === "receipt" ? <ReceiptPanel /> : tab === "hold" ? <HoldPanel /> : tab === "delay" ? <DelayPanel /> : <ShortagePanel />}
     </div>
   );
 }

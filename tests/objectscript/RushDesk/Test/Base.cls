@@ -9,11 +9,19 @@ Method Request(method As %String, path As %String, Output status As %Integer, Ou
     set request.Server="localhost"
     set request.Port=$get(^RushDesk.Config("testPort"),52773)
     set request.Timeout=60
+    if ..Token()'="" do request.SetHeader("Authorization","Bearer "_..Token())
     set sc=$case(method,"POST":request.Post(path),:request.Get(path))
     do $$$AssertStatusOK(sc,method_" "_path_" completed")
     set status=request.HttpResponse.StatusCode
     set text=request.HttpResponse.Data.Read(1000000)
     set body=$select(text="":"",1:{}.%FromJSON(text))
+}
+
+/// A signed token of the demo manager, so the tests call the API like the interface does.
+ClassMethod Token(user As %String = "demo", password As %String = "demo") As %String
+{
+    set answer={}.%FromJSON(##class(RushDesk.API.Service).Auth("login",{"username":(user),"password":(password)}.%ToJSON()))
+    quit $select(answer.status=200:answer.body.token,1:"")
 }
 
 Method Get(path As %String, Output status As %Integer) As %DynamicAbstractObject

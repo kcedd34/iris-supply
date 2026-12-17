@@ -238,3 +238,66 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .nowrap { white-space: nowrap; }
 .table td.name { min-width: 170px; }
 
+
+/* ---------- how a number is computed ---------- */
+.how { border: 1px solid var(--line); border-left: 6px solid var(--tape); border-radius: 8px; background: var(--surface); padding: 10px 14px; }
+.how summary { cursor: pointer; font-weight: 650; }
+.how dl { margin: 12px 0 2px; display: grid; gap: 12px; }
+.how dt { font-weight: 700; }
+.how dd { margin: 2px 0 0; color: var(--ink-2); max-width: 72ch; }
+
+/* ---------- API explorer ---------- */
+.endpoint { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.endpoint summary { cursor: pointer; display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.endpoint .verb { font-size: 0.72rem; font-weight: 800; padding: 1px 7px; border-radius: 4px; background: var(--primary); color: var(--primary-ink); }
+.codebox { margin: 0; background: var(--surface-2); padding: 12px; border-radius: 8px; overflow: auto; }
+
+/* ---------- print: one sheet with a box to tick for every action ---------- */
+.print-only { display: none; }
+@media print {
+  @page { margin: 14mm; }
+  body { background: #fff !important; color: #000 !important; }
+  .screen-only, .side, .skip, .mobile-nav, .topbar, .toast, .overlay { display: none !important; }
+  .app, .main { display: block !important; margin: 0 !important; padding: 0 !important; width: auto !important; max-width: none !important; }
+  .print-only { display: block !important; font-family: var(--font-body); font-size: 11pt; line-height: 1.35; }
+  .print-sheet h1 { font-size: 20pt; margin: 0 0 4pt; font-stretch: 75%; }
+  .print-sheet h2 { font-size: 12pt; margin: 14pt 0 4pt; }
+  .print-sheet ol { list-style: none; margin: 10pt 0 0; padding: 0; }
+  .print-sheet li { display: flex; gap: 10pt; padding: 8pt 0; border-bottom: 1px solid #999; break-inside: avoid; }
+  .print-box { flex: none; width: 13pt; height: 13pt; border: 1.5pt solid #000; margin-top: 2pt; }
+  .print-note { margin-top: 6pt; border-bottom: 1px dotted #666; height: 16pt; font-size: 8pt; color: #555; }
+  .print-sheet table { width: 100%; border-collapse: collapse; }
+  .print-sheet td { padding: 2pt 0; border-bottom: 1px solid #ccc; }
+  .print-sheet td:last-child { text-align: right; }
+}
+
+/* ---------- sign in: a gate pass at the dock ---------- */
+.who-am-i { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--rail-ink); }
+.gate { min-height: 100vh; display: grid; place-items: center; padding: 24px var(--gutter);
+  background: var(--rail); background-image: repeating-linear-gradient(-45deg, transparent 0 22px, rgb(255 198 41 / 0.07) 22px 44px); }
+.gate-pass { position: relative; display: grid; grid-template-columns: 170px minmax(0, 1fr); width: min(780px, 100%); background: var(--surface); color: var(--ink);
+  border-radius: 8px; box-shadow: 0 24px 60px rgb(0 0 0 / 0.45); }
+.gate-pass::before, .gate-pass::after { content: ""; position: absolute; left: 161px; width: 18px; height: 18px; border-radius: 50%; background: var(--rail); z-index: 1; }
+.gate-pass::before { top: -9px; clip-path: inset(50% 0 0 0); }
+.gate-pass::after { bottom: -9px; clip-path: inset(0 0 50% 0); }
+.gate-stub { display: grid; align-content: center; justify-items: center; gap: 14px; padding: 28px 12px; background: var(--tape); color: var(--tape-ink);
+  border-right: 2px dashed var(--ink-3); border-radius: 8px 0 0 8px; text-align: center; }
+.gate-mark { width: 72px; height: 72px; }
+.gate-where { font-weight: 800; font-stretch: 68%; font-size: 1.35rem; line-height: 1.05; letter-spacing: 0.01em; }
+.gate-main { padding: 34px 36px 30px; display: grid; gap: 14px; align-content: start; }
+.gate-main h1 { margin: 0; }
+.gate-password { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.gate-error { margin: 0; padding: 9px 12px; border-left: 5px solid var(--accent); background: var(--accent-soft); color: var(--ink); border-radius: 4px; }
+.gate-demo { border-top: 2px dashed var(--line-strong); padding-top: 14px; }
+.gate-demo h2 { font-size: 0.95rem; margin: 0 0 8px; }
+.gate-demo ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.gate-demo li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .gate { align-items: start; padding-top: 18px; }
+  .gate-pass { grid-template-columns: 1fr; }
+  .gate-pass::before, .gate-pass::after { display: none; }
+  .gate-stub { grid-auto-flow: column; justify-content: start; gap: 12px; padding: 14px 18px; border-right: 0; border-bottom: 2px dashed var(--ink-3); border-radius: 8px 8px 0 0; text-align: left; }
+  .gate-mark { width: 44px; height: 44px; }
+  .gate-where { font-size: 1.1rem; }
+  .gate-main { padding: 22px 18px 20px; }
+}

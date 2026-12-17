@@ -106,3 +106,23 @@ def zone_summary(lots: list[dict], spells: list[dict]) -> list[dict]:
     for z in zones.values():
         z["zoneRh"] = None if peak is None else weather.zone_rh(peak, z["exposure"])
     return sorted(zones.values(), key=lambda z: -z["exposure"])
+
+
+def feed_status(readings: list[dict], as_of: str, stale_hours: int = 3) -> dict:
+    """Whether the weather feed can be trusted at ``as_of``, so a dead feed is not read as dry air.
+
+    ``ok``: the newest stored reading is no more than ``stale_hours`` behind the as-of moment (forecast hours count).
+    ``stale``: the newest reading is older than that. ``empty``: nothing is stored.
+    """
+    if not readings:
+        return {"status": "empty", "latest": None, "hoursBehind": None, "source": None, "readings": 0,
+                "message": "No humidity readings are stored, so a quiet forecast means nothing. Refresh the weather."}
+    latest = max(readings, key=lambda r: r["observedAt"])
+    now = weather.parse_stamp(as_of)
+    behind = max(0.0, (now - weather.parse_stamp(latest["observedAt"])).total_seconds() / 3600)
+    out = {"latest": latest["observedAt"], "hoursBehind": round(behind, 1), "source": latest["source"], "readings": len(readings)}
+    if behind > stale_hours:
+        return {**out, "status": "stale", "message": f"The newest reading is {behind:.0f} hours old. A dry forecast may only mean the feed stopped."}
+    ahead = max(0.0, (weather.parse_stamp(latest["observedAt"]) - now).total_seconds() / 3600)
+    span = f"{ahead:.0f} hours" if ahead < 48 else f"{ahead / 24:.0f} days"
+    return {**out, "status": "ok", "message": f"Readings run {span} past this moment." if ahead else "The newest reading is current."}

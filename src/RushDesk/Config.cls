@@ -23,6 +23,8 @@ ClassMethod Defaults(key As %String) As %String
         "draftyFactor": 1.08,
         "onTimeWarning": 80,
         "onTimeWatch": 90,
+        "auth": "on",
+        "authHint": "on",
         : "")
 }
 

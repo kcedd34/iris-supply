@@ -45,3 +45,37 @@ test.describe("next-lot API contract", () => {
     expect((await request.get("/csp/sys/UtilHome.csp")).status()).toBe(404);
   });
 });
+
+
+test.describe("what-if and feed contract", () => {
+  test("the hold simulation ranks lots and prices one hold", async ({ request }) => {
+    const ranked = await (await request.get(`${API}/simulate/hold?item=PART002`)).json();
+    expect(ranked.candidates[0]).toMatchObject({ label: "LOT-BC683E3B", lostLines: 16 });
+    expect(ranked.candidates.map((c: { lostValue: number }) => c.lostValue)).toEqual([...ranked.candidates.map((c: { lostValue: number }) => c.lostValue)].sort((a, b) => b - a));
+    const one = await (await request.get(`${API}/simulate/hold?item=PART002&lot=LOT-BC683E3B`)).json();
+    expect(one.loss.lines).toBe(16);
+    expect(one.after.coveredLines).toBeLessThan(one.before.coveredLines);
+  });
+
+  test("a hold of something that does not exist is a 404 with a code, and it never writes", async ({ request }) => {
+    const lot = await request.get(`${API}/simulate/hold?item=PART002&lot=NOPE`);
+    expect(lot.status()).toBe(404);
+    expect((await lot.json()).error).toBe("lot_not_found");
+    expect((await request.get(`${API}/simulate/hold?item=NOPE`)).status()).toBe(404);
+    expect((await request.get(`${API}/simulate/hold`)).status()).toBe(400);
+    expect((await request.post(`${API}/simulate/hold?item=PART002`)).status()).toBeGreaterThanOrEqual(400);
+  });
+
+  test("the humidity answer says whether the weather feed can be trusted", async ({ request }) => {
+    const body = await (await request.get(`${API}/humidity`)).json();
+    expect(body.feed.status).toBe("ok");
+    expect(body.feed.readings).toBeGreaterThan(100);
+    const late = await (await request.get(`${API}/humidity?asOf=2027-03-01`)).json();
+    expect(late.feed.status).toBe("stale");
+  });
+
+  test("the OpenAPI description lists the new route", async ({ request }) => {
+    const spec = await (await request.get(`${API}/openapi`)).json();
+    expect(Object.keys(spec.paths)).toContain("/v1/simulate/hold");
+  });
+});

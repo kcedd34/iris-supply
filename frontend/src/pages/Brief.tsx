@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import { useBrief, useHumidity, useIssueActions } from "../api/hooks";
 import type { Action, Brief as BriefData } from "../api/types";
 import { HumidityChart } from "../charts/HumidityChart";
-import { count, dayTime, hoursText, money, parseStamp, pct, plural } from "../lib/format";
+import { count, dateOnly, dayTime, hoursText, money, parseStamp, pct, plural } from "../lib/format";
+import { howComputed } from "../lib/explain";
 import { toneOf } from "../lib/risk";
 import { standupText } from "../lib/standup";
 import { useAsOf } from "../state/asof";
+import { useAuth } from "../state/auth";
 import { Bar, Callout, Card, CardHead, Chip, Empty, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
 import { Icon } from "../ui/Icons";
 
@@ -14,6 +17,8 @@ const KIND_LABEL: Record<string, string> = {
   "call-supplier": "Call a supplier", "short-basket": "Short on stock", humidity: "Damp air", "expired-stock": "Expired stock",
   "late-orders": "Store orders",
 };
+
+const READ_ONLY = "Your account can look but not change anything.";
 
 export function greeting(asOf: string): string {
   const hour = parseStamp(asOf).getHours();
@@ -35,6 +40,7 @@ export function headline(data: BriefData): string {
 
 function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p: string, e?: Record<string, string | undefined>) => string }) {
   const { asOf } = useAsOf();
+  const { canWrite } = useAuth();
   const issue = useIssueActions(asOf);
   const [path, search] = action.route.split("?");
   const extra = Object.fromEntries(new URLSearchParams(search ?? ""));
@@ -76,9 +82,9 @@ function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p
             </a>
           )}
           {done ? (
-            <button className="btn btn-sm" disabled={busy} onClick={() => issue.reopen.mutate(action.issueUid)}>Reopen</button>
+            <button className="btn btn-sm" disabled={busy || !canWrite} title={canWrite ? undefined : READ_ONLY} onClick={() => issue.reopen.mutate(action.issueUid)}>Reopen</button>
           ) : (
-            <button className="btn btn-sm" disabled={busy} onClick={markDone} title="Closes the matching issue in SCO Issue Management">Mark done</button>
+            <button className="btn btn-sm" disabled={busy || !canWrite} onClick={markDone} title={canWrite ? "Closes the matching issue in SCO Issue Management" : READ_ONLY}>Mark done</button>
           )}
           <Link className="btn btn-sm" to={to(path, extra)}>Open</Link>
         </div>
@@ -87,8 +93,62 @@ function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p
   );
 }
 
+/** The sheet that comes out of the printer: the open actions with a box to tick, the person to call and room for notes. */
+export function PrintSheet({ data }: { data: BriefData }) {
+  const open = data.actions.filter((a) => a.issueStatus !== "closed");
+  return (
+    <section className="print-only print-sheet" aria-hidden="true" data-testid="print-sheet">
+      <h1>Monday brief, {dateOnly(data.asOf)}</h1>
+      <p>{headline(data)}</p>
+      {open.length === 0 ? <p>Nothing is urgent.</p> : (
+        <ol>
+          {open.map((a) => (
+            <li key={a.id}>
+              <span className="print-box" />
+              <div>
+                <strong>{a.title}</strong>{a.valueAtRisk > 0 ? <span> ({money(a.valueAtRisk)} at stake)</span> : null}
+                <div>{a.detail}</div>
+                {a.who && <div>Call {a.who.name}, {a.who.role}: {a.who.phone}{a.who.email ? `, ${a.who.email}` : ""}</div>}
+                <div className="print-note">Notes</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      <h2>Suppliers, on time</h2>
+      <table>
+        <tbody>
+          {data.suppliers.map((s) => <tr key={s.id}><td>{s.name}</td><td>{pct(s.onTimePct)}</td></tr>)}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** True while the browser prints (or the print media is emulated), so the sheet exists only when it is needed. */
+export function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.("print");
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    const change = (e: MediaQueryListEvent) => setPrinting(e.matches);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    media?.addEventListener?.("change", change);
+    if (media?.matches) setPrinting(true);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+      media?.removeEventListener?.("change", change);
+    };
+  }, []);
+  return printing;
+}
+
 export function BriefPage() {
   const { asOf, to } = useAsOf();
+  const printing = usePrinting();
   const brief = useBrief(asOf);
   const humidity = useHumidity(asOf);
   const [all, setAll] = useState(false);
@@ -109,7 +169,10 @@ export function BriefPage() {
   const onTime = data.suppliers.reduce((n, s) => n + s.onTime, 0);
   const onTimePct = delivered ? (100 * onTime) / delivered : null;
   const peak = data.humidity.length ? Math.max(...data.humidity.map((h) => h.peak)) : null;
-  const actions = all ? data.actions : data.actions.slice(0, 5);
+  const feed = humidity.data?.feed;
+  const feedBad = !!feed && feed.status !== "ok";
+  // The first five open tickets, and every ticket already done: a ticket that was just closed stays in view with its stamp.
+  const actions = all ? data.actions : [...data.actions.filter((a) => a.issueStatus !== "closed").slice(0, 5), ...data.actions.filter((a) => a.issueStatus === "closed")];
   const copyStandup = async () => {
     const text = standupText(data);
     try {
@@ -127,11 +190,16 @@ export function BriefPage() {
   };
 
   return (
-    <div className="stack" style={{ gap: 22 }}>
+    <>
+    <div className="stack screen-only" style={{ gap: 22 }}>
       <PageHead
         title={`${greeting(data.asOf)}, Sam`}
         lead={headline(data)}
       />
+
+      {feedBad && feed && (
+        <Callout tone="warn"><span data-testid="feed-warning"><strong>{feed.status === "empty" ? "No weather data." : "The weather feed is behind."}</strong> {feed.message}</span></Callout>
+      )}
 
       <div className="stats" aria-label="Key numbers">
         <Stat label="Deliveries on time" value={pct(onTimePct)} tone={onTimePct == null ? "none" : onTimePct < 80 ? "poor" : onTimePct < 90 ? "watch" : "good"}
@@ -140,11 +208,20 @@ export function BriefPage() {
           note={`${count(data.expiring.expiredUnits)} expired, ${count(data.expiring.expiringUnits)} within ${data.expiring.withinDays} days`} to={to("/lots")} />
         <Stat label="Late store orders" value={count(data.sales.promisedLate)} tone={data.sales.promisedLate > 0 ? "watch" : "good"}
           note={`${money(data.sales.promisedLateValue)} promised after the requested date, ${count(data.sales.lateOverWeek)} by a week or more`} to={to("/orders")} />
-        <Stat label="Peak humidity ahead" value={peak == null ? "Dry" : pct(peak)} tone={peak == null ? "good" : peak >= 90 ? "poor" : "watch"}
-          note={data.humidity.length ? plural(data.humidity.length, "damp spell") : "No damp spell in the next 72 hours"} to={to("/humidity")} />
+        <Stat label="Peak humidity ahead" value={peak == null ? (feedBad ? "No data" : "Dry") : pct(peak)} tone={peak == null ? (feedBad ? "watch" : "good") : peak >= 90 ? "poor" : "watch"}
+          note={data.humidity.length ? plural(data.humidity.length, "damp spell") : feedBad ? "The weather feed is not current" : "No damp spell in the next 72 hours"} to={to("/humidity")} />
         <Stat label="Revenue at risk" value={money(data.readiness.revenueAtRisk)} tone={data.readiness.revenueAtRisk > 0 ? "poor" : "good"}
           note="Baskets that cannot be packed from stock" to={to("/lots")} />
       </div>
+
+      <details className="how" data-testid="how-computed">
+        <summary>How these numbers are computed</summary>
+        <dl>
+          {howComputed(data, feed).map((e) => (
+            <div key={e.id}><dt>{e.label}</dt><dd>{e.text}</dd></div>
+          ))}
+        </dl>
+      </details>
 
       <div className="grid cols-main">
         <section aria-labelledby="todo-h" className="stack" style={{ gap: 12 }}>
@@ -152,7 +229,8 @@ export function BriefPage() {
             <h2 id="todo-h">Do these first</h2>
             <div className="row" style={{ gap: 8 }}>
               <button className="btn btn-sm" onClick={copyStandup} data-testid="copy-standup">{copied ? "Copied" : "Copy as text"}</button>
-              {data.actions.length > 5 && (
+              <button className="btn btn-sm" onClick={() => window.print()} data-testid="print-brief" title="Prints a one-page sheet with a box to tick for each action">Print</button>
+              {(all || data.actions.length > actions.length) && (
                 <button className="btn btn-sm" onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show all ${data.actions.length}`}</button>
               )}
             </div>
@@ -235,5 +313,7 @@ export function BriefPage() {
         </Callout>
       )}
     </div>
+    {printing && <PrintSheet data={data} />}
+    </>
   );
 }

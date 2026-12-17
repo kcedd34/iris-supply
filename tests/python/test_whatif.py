@@ -315,3 +315,77 @@ def test_rank_sources_counts_the_boundary_day_as_recoverable():
 def test_the_slip_is_capped_at_sixty_days(execute):
     assert shortage(execute, 500)[1]["slipDays"] == 60
     assert shortage(execute, -4)[1]["slipDays"] == 0
+
+
+# ---------------------------------------------------------------------------------------------- hold a lot
+
+def hold(execute, item="PART002", lot=None, **kw):
+    return whatif.simulate_hold(execute, AS_OF, CFG, item, lot, **kw)
+
+
+def test_holding_the_lot_everything_depends_on_loses_orders(execute):
+    status, body = hold(execute, lot="LOT-BC683E3B")
+    assert status == 200
+    assert body["lot"]["label"] == "LOT-BC683E3B" and body["lot"]["units"] == 1530
+    assert body["loss"]["lines"] == 16 and body["loss"]["value"] == 824.84
+    # Other lines take the stock the held lot would have given them, so the net loss is smaller than the lines that lose cover.
+    assert body["lostCount"] == 21 and body["gainedCount"] == 5 and len(body["lost"]) == 21
+    assert body["loss"]["lines"] == body["lostCount"] - body["gainedCount"]
+    assert body["after"]["coveredLines"] == body["before"]["coveredLines"] - 16
+
+
+def test_holding_a_lot_the_orders_do_not_need_changes_nothing(execute):
+    status, body = hold(execute, lot="LOT-1C9129BD")
+    assert status == 200
+    assert body["loss"] == {"orders": 0, "lines": 0, "value": 0}
+    assert body["lost"] == []
+    assert body["after"] == body["before"]
+
+
+def test_without_a_lot_every_lot_of_the_item_is_ranked_by_value_lost(execute):
+    status, body = hold(execute)
+    assert status == 200
+    values = [c["lostValue"] for c in body["candidates"]]
+    assert values == sorted(values, reverse=True)
+    assert body["candidates"][0]["label"] == "LOT-BC683E3B"
+    assert body["candidateCount"] == len(body["candidates"]) == 6
+    assert body["candidates"][0]["lostLines"] == 16
+
+
+def test_the_ranking_agrees_with_holding_that_lot_alone(execute):
+    _, ranked = hold(execute, "PART001")
+    top = ranked["candidates"][0]
+    _, single = hold(execute, "PART001", top["label"])
+    assert single["loss"]["value"] == top["lostValue"] and single["loss"]["lines"] == top["lostLines"]
+
+
+def test_a_lot_can_be_named_by_its_id(execute):
+    _, ranked = hold(execute, "PART002")
+    top = ranked["candidates"][0]
+    status, body = hold(execute, "PART002", top["lotId"])
+    assert status == 200 and body["lot"]["label"] == top["label"]
+
+
+def test_the_net_loss_of_a_hold_is_never_negative(execute):
+    _, body = hold(execute, "PART001")
+    assert all(c["lostLines"] >= 0 for c in body["candidates"])
+
+
+def test_a_hold_is_read_only_and_repeatable(execute):
+    first = hold(execute, lot="LOT-BC683E3B")[1]
+    again = hold(execute, lot="LOT-BC683E3B")[1]
+    assert first == again
+
+
+@pytest.mark.parametrize("kwargs, code, error", [
+    ({"item": ""}, 400, "bad_request"),
+    ({"item": "NOPE"}, 404, "item_not_found"),
+    ({"item": "PART002", "lot": "NOPE"}, 404, "lot_not_found"),
+])
+def test_bad_holds_are_refused_with_a_reason(execute, kwargs, code, error):
+    status, body = whatif.simulate_hold(execute, AS_OF, CFG, kwargs["item"], kwargs.get("lot"))
+    assert status == code and body["error"] == error and body["message"]
+
+
+def test_a_lot_of_another_item_cannot_be_held_under_this_one(execute):
+    assert hold(execute, "PART002", "LOT-179458B8")[0] == 404
