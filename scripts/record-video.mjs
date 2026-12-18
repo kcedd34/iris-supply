@@ -125,6 +125,8 @@ await quiet();
 // 6. What if
 await go("/whatif");
 await say("Before deciding, Sam tests it. A receipt of candy canes arrives: 119 more orders can ship.", 4200);
+const minimum = page.getByTestId("minimum");
+if (await minimum.count()) await say((await minimum.innerText()).replace(/\s+/g, " "), 5200);
 await click(page.getByRole("button", { name: "Exactly 21 days left" }), 1200);
 await say("With exactly 21 days left it ships on its arrival day only.", 3200);
 await click(page.getByRole("button", { name: "20 days left" }), 1200);
@@ -135,9 +137,18 @@ await click(page.getByRole("button", { name: /Hold lot LOT-/ }).first(), 1500);
 await say("Holding this one stops 16 order lines. Sam knows which stores to call before it happens.", 4000);
 await click(page.getByRole("tab", { name: "Fix the shortage" }), 1500);
 await say("If every shipment runs a week late, 56 lines cannot ship. Fix the shortage names the part and who can still deliver it.", 4800);
+await click(page.getByRole("tab", { name: "Which truck first" }), 1500);
+await say((await page.getByTestId("trucks-headline").innerText()).replace(/\s+/g, " "), 6500);
+await say("Every shipment on the road is tested alone. The ones lower on the list free fewer orders, so Sam chases in this order.", 4800);
+await click(page.getByRole("tab", { name: "Stop buying" }), 1500);
+await say("And what can wait? Parts the shelf already covers still have purchase lines that have not shipped. Those can be pushed out.", 5200);
+await click(page.locator("details > summary").first(), 1200);
+await say("Shipments on the road are not counted as cover, because they can slip. Nothing is cancelled in SCO.", 4200);
 await quiet();
 
 // 7. Decide
+await go("/activity");
+await say("Everything Sam marked done is logged here: who did it, and what it did to the open list, before and after.", 5000);
 await go("/production");
 await say("Is the data behind this brief healthy? Production errors shows errors and warnings by host.", 4000);
 await go("/?asOf=2026-12-14%2008%3A00%3A00");
