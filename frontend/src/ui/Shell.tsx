@@ -15,6 +15,7 @@ const LINKS = [
   { to: "/orders", label: "Orders and revenue", icon: Icon.Chart },
   { to: "/whatif", label: "What if", icon: Icon.Sliders },
   { to: "/issues", label: "Issues", icon: Icon.Flag },
+  { to: "/activity", label: "Activity", icon: Icon.Clock },
   { to: "/production", label: "Production errors", icon: Icon.Pulse },
   { to: "/api", label: "API", icon: Icon.Code },
 ];

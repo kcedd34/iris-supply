@@ -84,4 +84,24 @@ Method TestADoneDampAlertIsNotRaisedAgainByTheRefresh()
     do $$$AssertEquals(##class(RushDesk.Util.Sco).StatusOf(uid),"closed","still closed after a refresh")
 }
 
+Method TestEveryChangeIsLoggedWithTheListBeforeAndAfter()
+{
+    do ##class(RushDesk.Util.Sco).DeleteIssue("RD-EXPIRED")
+    do ..Request("POST","/api/rushdesk/v1/actions/expired/track",.status,.body)
+    do ..Request("POST","/api/rushdesk/v1/issues/RD-EXPIRED/close",.status,.body)
+    set log=..Get("/v1/activity?limit=5",.status)
+    do $$$AssertEquals(status,200,"200")
+    set done=log.entries.%Get(0)
+    do $$$AssertEquals(done.kind,"done","the last change is the close")
+    do $$$AssertEquals(done.uid,"RD-EXPIRED","for that issue")
+    do $$$AssertEquals(done.user,"demo","by the signed-in user")
+    do $$$AssertEquals(done.after.open,done.before.open-1,"one fewer open issue")
+    set tracked=log.entries.%Get(1)
+    do $$$AssertEquals(tracked.kind,"tracked","before it, the tracking")
+    do $$$AssertEquals(tracked.after.open,tracked.before.open+1,"one more open issue")
+    do ..Request("POST","/api/rushdesk/v1/issues/RD-EXPIRED/reopen",.status,.body)
+    set log=..Get("/v1/activity?limit=5",.status)
+    do $$$AssertEquals(log.entries.%Get(0).kind,"reopened","reopening is logged too")
+}
+
 }

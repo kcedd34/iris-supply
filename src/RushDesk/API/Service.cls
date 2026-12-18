@@ -24,4 +24,15 @@ ClassMethod Auth(action As %String, params As %String = "{}") As %String [ Langu
     return runtime.auth_call(action, params)
 }
 
+/// One activity-log step (snapshot, record, list). Returns {"status":n,"body":{...}} as JSON text.
+ClassMethod Activity(action As %String, params As %String = "{}") As %String [ Language = python ]
+{
+    import sys
+    import iris
+    sys.path.insert(0, iris.cls("RushDesk.Config").PythonPath())
+    from rushdesk import reloader, runtime
+    reloader.refresh()
+    return runtime.activity_call(action, params)
+}
+
 }

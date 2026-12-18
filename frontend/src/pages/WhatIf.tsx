@@ -7,6 +7,7 @@ import { useAsOf } from "../state/asof";
 import { Bar, Callout, Card, CardHead, Chip, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
 import { Combobox } from "../ui/Combobox";
 import { Stepper } from "../ui/Stepper";
+import { BuyingPanel, TrucksPanel } from "./Planning";
 
 export function addDays(day: string, n: number): string {
   const d = new Date(`${day}T12:00:00Z`);
@@ -49,7 +50,7 @@ function download(sim: ReceiptSim) {
   URL.revokeObjectURL(url);
 }
 
-function ReceiptResult({ sim, names }: { sim: ReceiptSim; names: Record<string, string> }) {
+function ReceiptResult({ sim, names, onUnits }: { sim: ReceiptSim; names: Record<string, string>; onUnits: (units: number) => void }) {
   const { before, after, gain, verdict } = sim;
   return (
     <div className="stack" data-testid="receipt-result">
@@ -64,6 +65,18 @@ function ReceiptResult({ sim, names }: { sim: ReceiptSim; names: Record<string, 
         <Stat label="Order value covered" value={`${money(before.coveredValue)} → ${money(after.coveredValue)}`} tone={gain.value > 0 ? "good" : "none"} note={gain.value > 0 ? `+${money(gain.value)}` : "No change"} />
         <Stat label="Receipt units used" value={count(sim.usedUnits)} note={`${count(sim.unusedUnits)} of ${count(sim.receipt.quantity)} not needed in this window`} />
       </div>
+      {sim.minimum && (
+        <Callout tone={sim.minimum.saved > 0 ? "ok" : "info"}>
+          <div className="row spread">
+            <span data-testid="minimum">
+              {sim.minimum.saved > 0
+                ? <>Only <strong>{count(sim.minimum.units)} of {count(sim.receipt.quantity)} units</strong> are needed to cover the same {plural(sim.minimum.lines, "order line")}. Pick these first; {count(sim.minimum.saved)} can wait.</>
+                : <>All {count(sim.minimum.units)} units are needed: one fewer and an order line stops shipping.</>}
+            </span>
+            {sim.minimum.saved > 0 && <button className="btn btn-sm" onClick={() => onUnits(sim.minimum!.units)}>Test {count(sim.minimum.units)}</button>}
+          </div>
+        </Callout>
+      )}
       <Changes rows={sim.gained} total={sim.gainedCount} label="Order lines that can ship because of the receipt" />
       {sim.lostCount > 0 && <Changes rows={sim.lost} total={sim.lostCount} label="Later order lines that give way" hint="The receipt lets earlier lines ship, and they take the lots these lines would have used" />}
       <Card>
@@ -132,7 +145,7 @@ function ReceiptPanel() {
         </div>
       </Card>
       {sim.isError && <ErrorBox error={sim.error} retry={() => sim.refetch()} />}
-      {sim.data?.error ? <Callout tone="bad">{sim.data.message}</Callout> : sim.data ? <ReceiptResult sim={sim.data} names={names} /> : !sim.isError && <Skeleton height={220} />}
+      {sim.data?.error ? <Callout tone="bad">{sim.data.message}</Callout> : sim.data ? <ReceiptResult sim={sim.data} names={names} onUnits={setQty} /> : !sim.isError && <Skeleton height={220} />}
     </div>
   );
 }
@@ -384,16 +397,16 @@ function ShortagePanel() {
 export function WhatIfPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab");
-  const tab = raw === "delay" || raw === "shortage" || raw === "hold" ? raw : "receipt";
+  const tab = raw === "delay" || raw === "shortage" || raw === "hold" || raw === "trucks" || raw === "buying" ? raw : "receipt";
   return (
     <div className="stack" style={{ gap: 20 }}>
       <PageHead title="What if" lead="Test a decision before you make it. Open store orders are covered oldest ship date first, each from the oldest lot that still has the shelf life it needs on the day it ships. Nothing is reserved or written to SCO." />
       <div role="tablist" className="tabs" aria-label="What-if tools">
-        {[["receipt", "A receipt arrives"], ["hold", "Hold a lot"], ["delay", "Shipments run late"], ["shortage", "Fix the shortage"]].map(([id, label]) => (
+        {[["receipt", "A receipt arrives"], ["hold", "Hold a lot"], ["delay", "Shipments run late"], ["shortage", "Fix the shortage"], ["trucks", "Which truck first"], ["buying", "Stop buying"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => setParams(id === "receipt" ? {} : { tab: id })}>{label}</button>
         ))}
       </div>
-      {tab === "receipt" ? <ReceiptPanel /> : tab === "hold" ? <HoldPanel /> : tab === "delay" ? <DelayPanel /> : <ShortagePanel />}
+      {tab === "receipt" ? <ReceiptPanel /> : tab === "hold" ? <HoldPanel /> : tab === "delay" ? <DelayPanel /> : tab === "trucks" ? <TrucksPanel /> : tab === "buying" ? <BuyingPanel /> : <ShortagePanel />}
     </div>
   );
 }

@@ -140,7 +140,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .ticket-actions .btn-primary { flex: 1 1 100%; }
 .stamp { position: absolute; right: calc(var(--side-w) + 18px); top: 50%; margin-top: -24px; padding: 2px 12px; border: 3px solid var(--ok); border-radius: 4px; color: var(--ok); font-weight: 800; font-stretch: 66%; font-size: 1.9rem; line-height: 1.1; transform: rotate(-9deg); opacity: 0.92; pointer-events: none; animation: stamp 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
 @keyframes stamp { from { transform: rotate(-9deg) scale(1.9); opacity: 0; } to { transform: rotate(-9deg) scale(1); opacity: 0.92; } }
-.ticket.done .ticket-main, .ticket.done .ticket-value { opacity: 0.5; }
+.ticket.done .ticket-main, .ticket.done .ticket-value { opacity: 0.9; }
 .ticket.done .ticket-stub { background: var(--ok-soft); }
 .ticket.done .ticket-rank { color: var(--ok); }
 @media (max-width: 760px) {

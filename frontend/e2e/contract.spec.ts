@@ -57,6 +57,36 @@ test.describe("what-if and feed contract", () => {
     expect(one.after.coveredLines).toBeLessThan(one.before.coveredLines);
   });
 
+  test("the truck ranking, the covered purchases and the receipt minimum answer in the documented shape", async ({ request }) => {
+    const trucks = await (await request.get(`${API}/simulate/trucks`)).json();
+    expect(trucks.helpful).toBeGreaterThan(0);
+    expect(trucks.trucks[0]).toMatchObject({ supplierName: expect.any(String), gainValue: expect.any(Number), parts: expect.any(Array) });
+    const gains = trucks.trucks.map((t: { gainValue: number }) => t.gainValue);
+    expect(gains).toEqual([...gains].sort((a: number, b: number) => b - a));
+    const covered = await (await request.get(`${API}/purchasing/covered`)).json();
+    expect(covered.summary).toMatchObject({ parts: 10, lines: 208 });
+    expect(covered.parts[0].purchaseLines.length).toBeGreaterThan(0);
+    const receipt = await (await request.get(`${API}/simulate/receipt?item=PART001&qty=500&arrives=2026-12-14&expires=2027-03-14`)).json();
+    expect(receipt.minimum.units).toBe(Math.ceil(receipt.usedUnits));
+    expect(receipt.minimum.saved).toBe(500 - receipt.minimum.units);
+  });
+
+  test("the activity log lists the latest changes, newest first", async ({ request }) => {
+    const log = await (await request.get(`${API}/activity?limit=5`)).json();
+    expect(log.entries.length).toBeLessThanOrEqual(5);
+    expect(log.summary).toMatchObject({ done: expect.any(Number), tracked: expect.any(Number), reopened: expect.any(Number) });
+    const times = log.entries.map((e: { at: string }) => e.at);
+    expect(times).toEqual([...times].sort().reverse());
+  });
+
+  test("a viewer can read the log but the new routes never write", async ({ playwright }) => {
+    const login = await (await (await playwright.request.newContext()).post(`${API}/auth/login`, { data: { username: "guest", password: "guest" } })).json();
+    const guest = await playwright.request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${login.token}` } });
+    expect((await guest.get(`${API}/activity`)).status()).toBe(200);
+    expect((await guest.get(`${API}/simulate/trucks`)).status()).toBe(200);
+    expect((await guest.post(`${API}/activity`)).status()).toBeGreaterThanOrEqual(400);
+  });
+
   test("a hold of something that does not exist is a 404 with a code, and it never writes", async ({ request }) => {
     const lot = await request.get(`${API}/simulate/hold?item=PART002&lot=NOPE`);
     expect(lot.status()).toBe(404);
@@ -76,6 +106,6 @@ test.describe("what-if and feed contract", () => {
 
   test("the OpenAPI description lists the new route", async ({ request }) => {
     const spec = await (await request.get(`${API}/openapi`)).json();
-    expect(Object.keys(spec.paths)).toContain("/v1/simulate/hold");
+    expect(Object.keys(spec.paths)).toEqual(expect.arrayContaining(["/v1/simulate/hold", "/v1/simulate/trucks", "/v1/purchasing/covered", "/v1/activity"]));
   });
 });

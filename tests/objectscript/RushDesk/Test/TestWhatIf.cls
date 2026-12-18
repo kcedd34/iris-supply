@@ -109,4 +109,32 @@ Method TestHoldingALotRanksTheLotsAndCostsOrders()
     do $$$AssertEquals(body.error,"lot_not_found","error code")
 }
 
+Method TestTheTruckRankingNamesTheShipmentToChaseFirst()
+{
+    set body=..Get("/v1/simulate/trucks",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertTrue(body.helpful>0,"some shipments would free orders")
+    set top=body.trucks.%Get(0)
+    do $$$AssertTrue(top.gainValue>0,"the first one frees order value")
+    do $$$AssertTrue(top.supplierName'="","with its supplier named")
+    do $$$AssertTrue(top.parts.%Size()>0,"and its load")
+}
+
+Method TestAReceiptReportsTheMinimumItNeeds()
+{
+    set body=..Get("/v1/simulate/receipt?item=PART001&qty=300&arrives=2026-12-12&expires=2027-03-01",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertTrue((body.minimum.units>0)&&(body.minimum.units'>300),"the minimum is within the receipt")
+    do $$$AssertEquals(body.minimum.saved,300-body.minimum.units,"saved units add up")
+}
+
+Method TestPurchasingThatCanWaitIsListedWithItsValue()
+{
+    set body=..Get("/v1/purchasing/covered",.status)
+    do $$$AssertEquals(status,200,"200")
+    do $$$AssertTrue(body.summary.parts>0,"some parts are covered")
+    do $$$AssertTrue(body.summary.value>0,"with purchase value not yet shipped")
+    do $$$AssertTrue(body.parts.%Get(0).purchaseLines.%Size()>0,"each with its purchase lines")
+}
+
 }

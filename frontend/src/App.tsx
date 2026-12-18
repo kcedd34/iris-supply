@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "./state/auth";
 import { LoginPage } from "./pages/Login";
 import { AsOfProvider } from "./state/asof";
 import { Shell } from "./ui/Shell";
+import { ActivityPage } from "./pages/Activity";
 import { ApiPage } from "./pages/Api";
 import { BriefPage } from "./pages/Brief";
 import { HumidityPage } from "./pages/Humidity";
@@ -40,6 +41,7 @@ export function App() {
             <Route path="whatif" element={<WhatIfPage />} />
             <Route path="production" element={<ProductionPage />} />
             <Route path="issues" element={<IssuesPage />} />
+            <Route path="activity" element={<ActivityPage />} />
             <Route path="api" element={<ApiPage />} />
             <Route path="*" element={<Empty title="Page not found">Use the menu to go back.</Empty>} />
           </Route>

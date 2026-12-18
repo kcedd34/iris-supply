@@ -40,6 +40,9 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/v1/simulate/receipt" Method="GET" Call="SimulateReceipt"/>
   <Route Url="/v1/simulate/delay" Method="GET" Call="SimulateDelay"/>
   <Route Url="/v1/simulate/hold" Method="GET" Call="SimulateHold"/>
+  <Route Url="/v1/simulate/trucks" Method="GET" Call="SimulateTrucks"/>
+  <Route Url="/v1/purchasing/covered" Method="GET" Call="CoveredPurchases"/>
+  <Route Url="/v1/activity" Method="GET" Call="Activity"/>
   <Route Url="/v1/shortage" Method="GET" Call="Shortage"/>
   <Route Url="/v1/actions/:id/track" Method="POST" Call="TrackAction"/>
   <Route Url="/v1/issues/:uid/close" Method="POST" Call="CloseIssue"/>
@@ -52,9 +55,13 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 /// change something need a manager. The rule lives in rushdesk/auth.py; ^RushDesk.Config("auth")="off" switches it off.
 ClassMethod OnPreDispatch(pUrl As %String, pMethod As %String, ByRef pContinue As %Boolean) As %Status
 {
+    set %rushUser="open"
     if ##class(RushDesk.Config).Get("auth")="off" quit $$$OK
     set result={}.%FromJSON(##class(RushDesk.API.Service).Auth("check",{"authorization":(%request.GetCgiEnv("HTTP_AUTHORIZATION")),"method":(pMethod),"path":(pUrl)}.%ToJSON()))
-    if result.status=200 quit $$$OK
+    if result.status=200 {
+        if $isobject(result.body.user) set %rushUser=result.body.user.name
+        quit $$$OK
+    }
     set pContinue=0
     do ..Reply(result)
     quit $$$OK
@@ -236,8 +243,10 @@ ClassMethod CloseIssue(uid As %String) As %Status
     set status=##class(RushDesk.Util.Sco).StatusOf(uid)
     if status="" quit ..Fail(404,"issue_not_found","No issue '"_uid_"'. Track the action first.")
     if status'="closed" {
+        set before=..Snapshot()
         set code=##class(RushDesk.Util.Sco).MarkClosed(uid,..#DONENOTE)
         if code>299 quit ..Fail(500,"close_failed","SCO answered "_code_" when closing the issue.")
+        do ..Log("done",uid,before)
     }
     write {"uid":(uid),"status":"closed"}.%ToJSON()
     quit $$$OK
@@ -250,8 +259,10 @@ ClassMethod ReopenIssue(uid As %String) As %Status
     set status=##class(RushDesk.Util.Sco).StatusOf(uid)
     if status="" quit ..Fail(404,"issue_not_found","No issue '"_uid_"'.")
     if status="closed" {
+        set before=..Snapshot()
         set code=##class(RushDesk.Util.Sco).UpdateIssue(uid,{"status":"open"})
         if code>299 quit ..Fail(500,"reopen_failed","SCO did not reopen the issue.")
+        do ..Log("reopened",uid,before)
     }
     write {"uid":(uid),"status":(##class(RushDesk.Util.Sco).StatusOf(uid))}.%ToJSON()
     quit $$$OK
@@ -274,6 +285,7 @@ ClassMethod TrackAction(id As %String) As %Status
         quit $$$OK
     }
     if current'="" do ##class(RushDesk.Util.Sco).DeleteIssue(uid)
+    set before=..Snapshot()
     set band=$case(found.priority,1:2,2:3,:4)
     set data={"value":(found.valueAtRisk),"route":(found.route),"detail":($extract(found.detail,1,300))}
     set body={"uid":(uid),"description":($extract(found.title,1,128)),"severity":(band),"urgency":(band),"status":"open",
@@ -283,9 +295,55 @@ ClassMethod TrackAction(id As %String) As %Status
               "issueRegion":"PA"}
     set code=##class(RushDesk.Util.Sco).CreateIssue(body,.message)
     if code'=201 quit ..Fail(500,"create_failed","SCO refused the issue: "_message)
+    do ..Log("tracked",uid,before)
     set %response.Status="201 Created"
     write {"uid":(uid),"status":"open","created":true}.%ToJSON()
     quit $$$OK
+}
+
+/// The open RushDesk issues now (count and dollars at risk), taken before a change so the log can show before and after.
+ClassMethod Snapshot() As %DynamicObject [ Private ]
+{
+    set out=""
+    try {
+        set result={}.%FromJSON(##class(RushDesk.API.Service).Activity("snapshot"))
+        set out=result.body
+    } catch {
+        set out=""
+    }
+    quit out
+}
+
+/// Adds one line to the activity log. A failure to log never fails the change itself.
+ClassMethod Log(kind As %String, uid As %String, before As %DynamicObject) [ Private ]
+{
+    try {
+        set params={"kind":(kind),"uid":(uid),"user":($get(%rushUser,"open")),"before":(before)}
+        do ##class(RushDesk.API.Service).Activity("record",params.%ToJSON())
+    } catch ex {
+        set ignored=ex.DisplayString()
+    }
+}
+
+/// The latest changes made from RushDesk, with the open list before and after each.
+ClassMethod Activity() As %Status
+{
+    set result={}.%FromJSON(##class(RushDesk.API.Service).Activity("list",{"limit":(..Param("limit"))}.%ToJSON()))
+    set %response.Status=..StatusLine(result.status)
+    write result.body.%ToJSON()
+    quit $$$OK
+}
+
+/// Each shipment on the road tried alone: the open orders it would cover, ranked.
+ClassMethod SimulateTrucks() As %Status
+{
+    quit ..Answer("simulate-trucks",{"minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays"))})
+}
+
+/// Purchase order lines that can wait because stock and the shipments on the road already cover the open orders.
+ClassMethod CoveredPurchases() As %Status
+{
+    quit ..Answer("stop-buying",{"minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays"))})
 }
 
 ClassMethod OpenApi() As %Status
@@ -532,6 +590,38 @@ XData Spec [ MimeType = application/json ]
      "description": "Unknown part"
     }
    }
+  }
+ },
+ "/v1/simulate/trucks": {
+  "get": {
+   "summary": "Which shipment on the road is worth a call",
+   "description": "Adds each shipment that has not arrived to the stock on hand, one at a time, and counts the open store orders it newly covers. Ranked by the order value it frees, then orders and arrival. Read-only: nothing is reserved or written.",
+   "parameters": [
+    {"name": "minDays", "in": "query", "schema": {"type": "integer", "default": 21}},
+    {"name": "horizonDays", "in": "query", "schema": {"type": "integer", "default": 21}},
+    {"name": "asOf", "in": "query", "schema": {"type": "string", "example": "2026-12-11 09:00:00"}, "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot."}
+   ],
+   "responses": {"200": {"description": "The ranked shipments"}}
+  }
+ },
+ "/v1/purchasing/covered": {
+  "get": {
+   "summary": "Purchase lines that can wait",
+   "description": "Parts whose usable stock plus the shipments due inside the horizon already cover what the open orders need. Lists their purchase order lines that have not shipped yet, with the units and value that could be stopped or pushed out. Nothing is cancelled.",
+   "parameters": [
+    {"name": "minDays", "in": "query", "schema": {"type": "integer", "default": 21}},
+    {"name": "horizonDays", "in": "query", "schema": {"type": "integer", "default": 21}},
+    {"name": "asOf", "in": "query", "schema": {"type": "string", "example": "2026-12-11 09:00:00"}, "description": "The moment to evaluate at: 2026-12-14 or 2026-12-14 08:00:00. Default is the dataset snapshot."}
+   ],
+   "responses": {"200": {"description": "Covered parts and their purchase lines"}}
+  }
+ },
+ "/v1/activity": {
+  "get": {
+   "summary": "What changed from RushDesk",
+   "description": "The latest issues tracked, marked done or reopened from RushDesk: who did it, when, and the open list (count and dollars at risk) before and after. Closing or reopening is also written to SCO Issue Management.",
+   "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}}],
+   "responses": {"200": {"description": "The activity log, newest first"}}
   }
  },
  "/v1/shortage": {

@@ -9,7 +9,8 @@
 - **Next-expiring lot API:** `GET /api/rushdesk/v1/items/{id}/next-lot` returns the in-stock lot that expires next, skipping expired lots and lots inside the three-week shipping window.
 - **Humidity alerts:** hourly weather for the warehouse is ingested through the SCO production, and every damp spell becomes an SCO issue that names the lots to move.
 - **Warehouse dashboard:** a web interface for Sam, plus an InterSystems IRIS BI dashboard over the SCO cubes. Today's list is ranked by the money at stake, and an item can be marked done, which closes its SCO issue.
-- **What if:** test a receipt (does it ship, and which orders does it free?), hold a lot for inspection (which orders lose their cover, and which lot to inspect first?), a late supplier (how many days before orders break?) or fix a shortage (which part is missing and which supplier can still deliver it in time?) before deciding. Nothing is written to SCO.
+- **What if:** test a receipt (does it ship, and which orders does it free?), hold a lot for inspection (which orders lose their cover, and which lot to inspect first?), a late supplier (how many days before orders break?) or fix a shortage (which part is missing and which supplier can still deliver it in time?), see which shipment on the road to chase first, or which purchase lines can wait because the shelf already covers them. A receipt also says the fewest units that cover the same orders. Nothing is written to SCO.
+- **Activity:** every action tracked, marked done or reopened from the screen is logged with who did it and the open list (count and dollars) before and after.
 - **Copy as text and Print:** the *Do these first* list as a standup message, or as one printed sheet with a box to tick for every action. Each headline number can be traced to its definition and counts.
 - **Sign-in:** a custom sign-in screen with a user name and a password, signed tokens, a read-only role and a lockout. Demo accounts: `demo` / `demo` and `guest` / `guest` (read only).
 - **Production errors:** errors, warnings and alerts of the SCO production by host and over time, also as an IRIS BI widget.
@@ -21,6 +22,12 @@
 
 ![What if: which lot to inspect first](docs-assets/hold-a-lot.png)
 
+![What if: which shipment on the road to chase first](docs-assets/which-truck.png)
+
+![What if: purchase lines that can wait](docs-assets/stop-buying.png)
+
+![Activity: what changed and what it did to the open list](docs-assets/activity.png)
+
 ![Sign in](docs-assets/login.png)
 
 ## For judges: two minutes
@@ -31,7 +38,7 @@
 4. Press **Monday Dec 14, 08:00** at the top. The brief now says the air is damp right now: a 37-hour storm with a 96% peak.
 5. Open **Humidity**, press **Show lots at risk** on a spell, then **Refresh weather**. The refresh runs the SCO production and reports which issues it created, refreshed or closed.
 6. Open **Issues**. The same alerts are in SCO Issue Management.
-7. Open **What if**. Press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held. On the second tab, delay the shipments and see after how many days orders break. On the second, **Hold a lot** ranks the lots of a part by what holding them would cost. On the fourth, **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it.
+7. Open **What if**. On **A receipt arrives**, press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held; the note under the verdict gives the fewest units that cover the same orders. **Hold a lot** ranks the lots of a part by what holding them would cost. **Shipments run late** shows after how many days orders break. **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it. **Which truck first** ranks every shipment on the road by the orders it would free, and **Stop buying** lists the purchase lines that can wait. Then open **Activity** to see what was done and what it did to the open list.
 8. Open **Production errors** for the errors and warnings of the SCO production, by host and over time.
 9. Press `Ctrl K` anywhere to jump to a supplier, an item or a page.
 
@@ -117,10 +124,10 @@ IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO 
 
 | Suite | Command | Count |
 |---|---|---|
-| Python (business rules and sign-in, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 173 |
+| Python (business rules and sign-in, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 208 |
 | ObjectScript (installed system: API, sign-in, KPIs, issues, production) | `scripts/test-objectscript.sh` | 11 classes |
-| Interface components | `cd frontend && npm test` | 98 |
-| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 146 |
+| Interface components | `cd frontend && npm test` | 110 |
+| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 164 |
 
 ## Repository
 

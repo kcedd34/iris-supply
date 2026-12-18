@@ -8,7 +8,7 @@ from datetime import timedelta
 import time
 from collections.abc import MutableMapping
 
-from . import auth, brief, delivery, humidity, lots, whatif
+from . import activity, auth, brief, buying, delivery, humidity, lots, whatif
 
 PRESETS = [
     {"id": "snapshot", "label": "Friday Dec 11, 09:00", "asOf": "2026-12-11 09:00:00",
@@ -109,6 +109,12 @@ def handle(name: str, params: dict, as_of: str, cfg: dict, execute=_execute, spe
             execute, as_of, cfg, params.get("item"), params.get("lot") or None, min_days,
             _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS), str(params.get("inbound")).lower() == "true")
         return body
+    if name == "simulate-trucks":
+        _, body = whatif.rank_trucks(execute, as_of, cfg, min_days, _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS))
+        return body
+    if name == "stop-buying":
+        _, body = buying.covered_purchases(execute, as_of, cfg, min_days, _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS))
+        return body
     if name == "orders":
         return {"asOf": as_of, **brief.sales(execute, as_of)}
     if name == "revenue":
@@ -208,3 +214,32 @@ def auth_call(action: str, params_json: str) -> str:
     params = json.loads(params_json or "{}")
     cfg = _config()
     return json.dumps(auth_handle(action, params, GlobalStore(), cfg["auth"], cfg["authHint"], time.time()))
+
+
+# ----------------------------------------------------------------------------------------------- activity log
+
+class LogStore(GlobalStore):
+    """The activity log, kept in the global ^RushDesk.Log."""
+
+    def __init__(self):
+        self._g = _iris().gref("^RushDesk.Log")
+
+
+def activity_handle(action: str, params: dict, store, execute, now: float) -> dict:
+    """snapshot (the open list now), record (one change) or list (the latest entries). Returns {"status", "body"}."""
+    if action == "snapshot":
+        return {"status": 200, "body": activity.snapshot(execute)}
+    if action == "record":
+        try:
+            return {"status": 200, "body": activity.record(store, execute, params.get("kind"), params.get("uid", ""),
+                                                           params.get("user", ""), params.get("before"), now)}
+        except ValueError as err:
+            return {"status": 400, "body": {"error": "bad_request", "message": str(err)}}
+    if action == "list":
+        return {"status": 200, "body": activity.recent(store, _int(params.get("limit"), 50))}
+    return {"status": 400, "body": {"error": "bad_request", "message": f"unknown activity step {action}"}}
+
+
+def activity_call(action: str, params_json: str) -> str:
+    params = json.loads(params_json or "{}")
+    return json.dumps(activity_handle(action, params, LogStore(), _execute, time.time()))

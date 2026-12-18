@@ -9,6 +9,7 @@ export const Icon = {
   Flag: () => <svg {...base}><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></svg>,
   Sliders: () => <svg {...base}><path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 5v4M7 15v4" /></svg>,
   Pulse: () => <svg {...base}><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></svg>,
+  Clock: () => <svg {...base}><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></svg>,
   Code: () => <svg {...base}><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12" /></svg>,
   Search: () => <svg {...base}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4-4" /></svg>,
   Sun: () => <svg {...base}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>,

@@ -19,6 +19,7 @@ const receipt = (over: Partial<ReceiptSim> = {}): ReceiptSim => ({
   gain: { orders: 119, lines: 144, value: 8524 },
   gained: [{ order: "03abd930-aaaa", customer: "Main Street Market", basket: "PROD007", quantity: 1, shipBy: "2026-12-14", value: 90 }], gainedCount: 165,
   lost: [], lostCount: 0, stillBlocked: { lines: 117, byPart: [{ item: "PART004", lines: 68 }] },
+  minimum: { units: 300, saved: 200, lines: 144 },
   receiptId: "RCT-0C264B74AD", note: "A read-only simulation.", ...over,
 });
 
@@ -127,6 +128,28 @@ describe("what-if page", () => {
     expect(screen.getByText("68 lines waiting")).toBeInTheDocument();
     expect(screen.getByText("RCT-0C264B74AD")).toBeInTheDocument();
     expect(seen.some((u) => u.includes("item=PART001") && u.includes("arrives=2026-12-14"))).toBe(true);
+  });
+
+  it("tells how few units cover the same lines and tests that quantity", async () => {
+    const seen = serve({ "/meta": { asOf: "2026-12-11 09:00:00" }, "/items": { items: [] }, "/simulate/receipt": receipt() });
+    renderWithApp(<WhatIfPage />, "/whatif");
+    expect(await screen.findByTestId("minimum")).toHaveTextContent("Only 300 of 500 units are needed to cover the same 144 order lines. Pick these first; 200 can wait.");
+    await userEvent.click(screen.getByRole("button", { name: "Test 300" }));
+    await waitFor(() => expect(seen.some((u) => u.includes("/simulate/receipt") && u.includes("qty=300"))).toBe(true));
+  });
+
+  it("says when every unit is needed", async () => {
+    serve({ "/meta": { asOf: "2026-12-11 09:00:00" }, "/items": { items: [] }, "/simulate/receipt": receipt({ minimum: { units: 500, saved: 0, lines: 144 } }) });
+    renderWithApp(<WhatIfPage />, "/whatif");
+    expect(await screen.findByTestId("minimum")).toHaveTextContent("All 500 units are needed");
+    expect(screen.queryByRole("button", { name: /^Test 500/ })).toBeNull();
+  });
+
+  it("shows no minimum when the receipt frees nothing", async () => {
+    serve({ "/meta": { asOf: "2026-12-11 09:00:00" }, "/items": { items: [] }, "/simulate/receipt": receipt({ minimum: null }) });
+    renderWithApp(<WhatIfPage />, "/whatif");
+    await screen.findByTestId("verdict");
+    expect(screen.queryByTestId("minimum")).toBeNull();
   });
 
   it("says so when the receipt cannot ship", async () => {

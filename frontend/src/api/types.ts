@@ -161,6 +161,7 @@ export interface ReceiptSim {
   gain: { orders: number; lines: number; value: number };
   gained: PlanChange[]; gainedCount: number; lost: PlanChange[]; lostCount: number;
   stillBlocked: { lines: number; byPart: { item: string; lines: number }[] };
+  minimum: { units: number; saved: number; lines: number } | null;
   receiptId: string; note: string; error?: string; message?: string;
 }
 
@@ -213,4 +214,32 @@ export interface ProductionStats {
   buckets: { t: string; errors: number; warnings: number; alerts: number }[];
   items: ProductionItem[];
   messages: { type: string; text: string; count: number; last: string }[];
+}
+
+export interface Truck {
+  shipment: string; label: string; supplier: string; supplierName: string; eta: string | null; daysLate: number;
+  parts: { item: string; quantity: number }[]; gainOrders: number; gainLines: number; gainValue: number; displacedLines: number;
+}
+export interface TrucksSim {
+  asOf: string; policy: { minShelfDays: number; horizonDays: number }; baseline: PlanTotals;
+  tried: number; helpful: number; trucks: Truck[]; note: string;
+}
+
+export interface PurchaseLine { line: string; order: string; supplier: string; supplierName: string; units: number; value: number; due: string | null }
+export interface CoveredPart {
+  item: string; name: string; demand: number; onHand: number; onTheRoad: number; surplus: number; reason: string;
+  lines: number; units: number; value: number; purchaseLines: PurchaseLine[];
+}
+export interface CoveredBuying {
+  asOf: string; policy: { minShelfDays: number; horizonDays: number };
+  summary: { parts: number; lines: number; units: number; value: number }; parts: CoveredPart[]; note: string;
+}
+
+export interface OpenList { open: number; value: number }
+export interface ActivityEntry {
+  at: string; user: string; kind: "tracked" | "done" | "reopened"; uid: string; title: string; value: number;
+  category: string | null; before: OpenList; after: OpenList;
+}
+export interface ActivityLog {
+  entries: ActivityEntry[]; total: number; summary: { done: number; value: number; tracked: number; reopened: number }; note: string;
 }

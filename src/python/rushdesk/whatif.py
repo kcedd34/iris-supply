@@ -78,7 +78,7 @@ def inbound_entries(execute, now: date) -> list[dict]:
             "FROM SC_Data.SupplyShipmentLine ssl JOIN SC_Data.SupplyShipment s ON s.uid = ssl.supplyShipmentId "
             "WHERE s.actualTimeOfArrival IS NULL"):
         arrive = brief.day_of(eta)
-        out.append({"part": part, "label": f"Shipment {ship[:8]}", "left": float(qty or 0),
+        out.append({"part": part, "label": f"Shipment {ship[:8]}", "shipment": ship, "left": float(qty or 0),
                     "from": max(arrive, now) if arrive else now, "expires": None, "source": "inbound", "supplier": supplier,
                     "eta": arrive})
     return out
@@ -208,11 +208,12 @@ def simulate_receipt(execute: Callable[..., Iterable], as_of: str, cfg: dict, it
     lost = [new[k] for k in new if old[k]["covered"] and not new[k]["covered"]]
     used = sum(u["quantity"] for r in after for u in r["used"] if u["source"] == "receipt")
     verdict = receipt_verdict(arrive_day, expire_day, days)
+    minimum = minimum_quantity(lines, boms, base_supply, receipt, stamp, days, [r["line"] for r in gained], qty)
     body = {
         "asOf": lots_mod.fmt(stamp), "item": info,
         "policy": {"minShelfDays": days, "horizonDays": horizon_days, "includeInbound": include_inbound},
         "receipt": {"item": item, "quantity": qty, "arrives": arrive_day.isoformat(), "expires": expire_day.isoformat()},
-        "verdict": verdict, "usedUnits": used, "unusedUnits": max(0.0, qty - used),
+        "verdict": verdict, "usedUnits": used, "unusedUnits": max(0.0, qty - used), "minimum": minimum,
         "before": totals(before), "after": totals(after),
         "gain": {"orders": len({r["order"] for r in gained} - {r["order"] for r in lost}),
                  "lines": len(gained) - len(lost), "value": round(sum(r["value"] for r in gained) - sum(r["value"] for r in lost), 2)},
@@ -224,6 +225,33 @@ def simulate_receipt(execute: Callable[..., Iterable], as_of: str, cfg: dict, it
     body["note"] = ("A read-only simulation on the stock and open orders at the as-of moment. "
                     "Nothing is reserved, shipped or written to SCO.")
     return 200, body
+
+
+def minimum_quantity(lines, boms, base_supply, receipt, stamp, days, wanted: list[str], quantity: float) -> dict | None:
+    """The fewest units of the receipt that still cover every line the full receipt gained.
+
+    Answers "how much of the truck must be unloaded and picked first". Whole units, found by halving the range; the
+    result is checked, so a plan that is not monotonic never reports a quantity that does not work.
+    """
+    if not wanted:
+        return None
+    top = max(1, int(-(-quantity // 1)))
+    goal = set(wanted)
+
+    def works(units: int) -> bool:
+        result = allocate(lines, boms, base_supply + [{**receipt, "left": float(units)}], stamp, days)
+        return goal <= {r["line"] for r in result if r["covered"]}
+
+    if not works(top):
+        return {"units": top, "saved": 0, "lines": len(goal)}
+    low, high = 1, top
+    while low < high:
+        mid = (low + high) // 2
+        if works(mid):
+            high = mid
+        else:
+            low = mid + 1
+    return {"units": low, "saved": max(0, top - low), "lines": len(goal)}
 
 
 def _still_blocked(result: list[dict], item: str) -> dict:
@@ -308,6 +336,49 @@ def simulate_hold(execute: Callable[..., Iterable], as_of: str, cfg: dict, item:
     body["candidates"] = ranked[:MAX_CANDIDATES]
     body["candidateCount"] = len(ranked)
     return 200, body
+
+
+# ------------------------------------------------------------------------------------------------- which truck first
+
+MAX_TRUCKS = 40
+
+
+def rank_trucks(execute: Callable[..., Iterable], as_of: str, cfg: dict, min_days: int | None = None,
+                horizon_days: int = DEFAULT_HORIZON_DAYS) -> tuple[int, dict]:
+    """Which shipment on the road is worth a phone call: each one is added to the stock on hand, alone, and the open
+    orders it newly covers are counted. The list is ordered by the value it frees, then by orders and arrival."""
+    stamp, days, now, lines, boms = _context(execute, as_of, cfg, min_days, horizon_days)
+    stock = stock_entries(execute, cfg["warehouse"])
+    inbound = inbound_entries(execute, now)
+    before = allocate(lines, boms, stock, stamp, days)
+    old = _by_line(before)
+    names = {r[0]: r[1] for r in _rows(execute, "SELECT uid, name FROM SC_Data.Supplier")}
+    trucks = defaultdict(list)
+    for entry in inbound:
+        trucks[entry["shipment"]].append(entry)
+    ranked = []
+    for shipment, entries in trucks.items():
+        new = _by_line(allocate(lines, boms, stock + entries, stamp, days))
+        gained = [new[k] for k in new if new[k]["covered"] and not old[k]["covered"]]
+        lost = [new[k] for k in new if old[k]["covered"] and not new[k]["covered"]]
+        eta = max((e["eta"] for e in entries if e["eta"]), default=None)
+        parts = defaultdict(float)
+        for e in entries:
+            parts[e["part"]] += e["left"]
+        supplier = entries[0]["supplier"]
+        ranked.append({
+            "shipment": shipment, "label": entries[0]["label"], "supplier": supplier, "supplierName": names.get(supplier, supplier),
+            "eta": eta.isoformat() if eta else None, "daysLate": max(0, (now - eta).days) if eta else 0,
+            "parts": [{"item": k, "quantity": v} for k, v in sorted(parts.items())],
+            "gainOrders": len({r["order"] for r in gained} - {r["order"] for r in lost}),
+            "gainLines": len(gained) - len(lost), "gainValue": round(sum(r["value"] for r in gained) - sum(r["value"] for r in lost), 2),
+            "displacedLines": len(lost)})
+    ranked.sort(key=lambda t: (-t["gainValue"], -t["gainOrders"], t["eta"] or "9999", t["shipment"]))
+    helpful = [t for t in ranked if t["gainLines"] > 0]
+    return 200, {"asOf": lots_mod.fmt(stamp), "policy": {"minShelfDays": days, "horizonDays": horizon_days},
+                 "baseline": totals(before), "tried": len(ranked), "helpful": len(helpful),
+                 "trucks": helpful[:MAX_TRUCKS],
+                 "note": "Each shipment is tested alone on top of the stock on hand. Nothing is reserved, shipped or written to SCO."}
 
 
 # --------------------------------------------------------------------------------------------- delay test

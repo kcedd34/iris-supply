@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "./client";
 import type {
-  Brief, DelaySim, HoldSim, Shortage, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
-  RefreshResult, Sales, SupplierDetail, Supplier, RevenueRow,
+  ActivityLog, Brief, CoveredBuying, DelaySim, HoldSim, Shortage, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
+  RefreshResult, Sales, SupplierDetail, Supplier, RevenueRow, TrucksSim,
 } from "./types";
 
 const STALE = 30_000;
@@ -99,6 +99,24 @@ export const useHoldSim = (item: string, lot: string, minDays: number, asOf?: st
     placeholderData: (previous) => previous,
   });
 
+export const useTrucksSim = (minDays: number, asOf?: string) =>
+  useQuery({
+    queryKey: ["sim-trucks", minDays, asOf],
+    queryFn: () => get<TrucksSim>("/simulate/trucks", { minDays, asOf }, true),
+    staleTime: STALE,
+    placeholderData: (previous) => previous,
+  });
+
+export const useCoveredBuying = (horizonDays: number, minDays: number, asOf?: string) =>
+  useQuery({
+    queryKey: ["covered-buying", horizonDays, minDays, asOf],
+    queryFn: () => get<CoveredBuying>("/purchasing/covered", { horizonDays, minDays, asOf }, true),
+    staleTime: STALE,
+    placeholderData: (previous) => previous,
+  });
+
+export const useActivity = () => useQuery({ queryKey: ["activity"], queryFn: () => get<ActivityLog>("/activity", { limit: 100 }), staleTime: 0 });
+
 export const useDelaySim = (supplier: string, minDays: number, asOf?: string) =>
   useQuery({
     queryKey: ["sim-delay", supplier, minDays, asOf],
@@ -122,7 +140,7 @@ export const useProduction = (hours: number) =>
 export function useIssueActions(asOf?: string) {
   const client = useQueryClient();
   const done = () => {
-    for (const key of ["brief", "issues", "kpis"]) void client.invalidateQueries({ queryKey: [key] });
+    for (const key of ["brief", "issues", "kpis", "activity"]) void client.invalidateQueries({ queryKey: [key] });
   };
   return {
     track: useMutation({ mutationFn: (actionId: string) => post<{ uid: string }>(`/actions/${encodeURIComponent(actionId)}/track`, { asOf }), onSuccess: done }),
