@@ -2,7 +2,7 @@
 // Usage: BASE_URL=http://localhost:8080 node scripts/record-video.mjs [outputDir]
 // The result is a .webm under 5 minutes. Add a voice-over if you prefer; the captions carry the story without one.
 import { chromium } from "../frontend/node_modules/@playwright/test/index.mjs";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -46,8 +46,15 @@ await page.addInitScript(() => {
   });
 });
 
+// Every caption is logged with the second it appears, so the written script always matches the video.
+const log = [];
+let scene = "Start";
+const part = (name) => { scene = name; };
+const clock = () => (Date.now() - started) / 1000;
+
 /** Shows a caption, keeps it on screen long enough to read and clears it. */
 async function say(text, ms = Math.max(2800, text.length * 55)) {
+  log.push({ at: clock(), scene, text, ms });
   await page.evaluate((t) => { const c = document.getElementById("caption"); if (c) { c.textContent = t; c.style.display = "block"; } }, text);
   await wait(ms);
 }
@@ -68,6 +75,7 @@ async function type(locator, text) {
 const go = async (route) => { await page.goto(`${base}/rushdesk/#${route}`); await page.waitForLoadState("networkidle"); await wait(600); };
 
 // 1. The gate
+part("The sign-in");
 await page.goto(`${base}/rushdesk/`);
 await page.waitForLoadState("networkidle");
 await say("Monday morning, December 14. Sam runs the warehouse at CrunchCo, and the holiday rush is on.");
@@ -78,11 +86,13 @@ await page.waitForLoadState("networkidle");
 await quiet();
 
 // 2. The brief, biggest money first
+part("The brief");
 await go("/?asOf=2026-12-14%2008%3A00%3A00");
 await say("The brief says it in one sentence: two suppliers are late too often, and the air is damp right now.", 4200);
 await page.getByRole("heading", { name: "Do these first" }).evaluate((h) => h.scrollIntoView({ block: "start", behavior: "smooth" }));
 await wait(900);
 await say("Below it, Do these first. Each ticket is an action, with the dollars at stake. The biggest problem is on top.", 4200);
+await say("Each ticket also says by when to decide: before the next order has to ship, or before the damp air arrives.", 4200);
 // A closed ticket sinks to the bottom of the list, so it is found again by its title.
 const title = await page.getByTestId("action").filter({ hasText: "Call " }).first().locator(".ticket-title").innerText();
 const card = page.getByTestId("action").filter({ hasText: title });
@@ -96,6 +106,7 @@ await say("Every number can be traced: how many deliveries were on time, and wha
 await quiet();
 
 // 3. Who do I call
+part("Who do I call");
 await go("/suppliers");
 await say("Who do I call? Prairie Crunch Snacks is at 60% on time and Golden Oven Bakery at 64%. The other four are at 90% or better.", 4600);
 await click(page.getByRole("row").nth(2), 1500);
@@ -103,6 +114,7 @@ await say("Click a supplier: the contact, the weekly trend and the shipments sti
 await quiet();
 
 // 4. Which lot
+part("Which lot");
 await go("/lots");
 await say("Which lot do I pack? The packer asks for Butter Sugar Cookies and gets one lot, with the aisle and the bay.", 4200);
 const box = page.getByRole("combobox", { name: "Item" });
@@ -115,6 +127,7 @@ await say("Lots that expire inside three weeks are skipped, and the page counts 
 await quiet();
 
 // 5. Damp air
+part("Damp air");
 await go("/humidity?asOf=2026-12-14%2008%3A00%3A00");
 await say("What moves before the damp air arrives? A 37-hour spell with a 96% peak is running.", 4000);
 const lots = page.getByRole("button", { name: /Show \d+ lots at risk/ }).first();
@@ -123,6 +136,7 @@ await say("Each spell is an SCO issue that names the lots at risk, by the zone t
 await quiet();
 
 // 6. What if
+part("What if");
 await go("/whatif");
 await say("Before deciding, Sam tests it. A receipt of candy canes arrives: 119 more orders can ship.", 4200);
 const minimum = page.getByTestId("minimum");
@@ -144,9 +158,23 @@ await click(page.getByRole("tab", { name: "Stop buying" }), 1500);
 await say("And what can wait? Parts the shelf already covers still have purchase lines that have not shipped. Those can be pushed out.", 5200);
 await click(page.locator("details > summary").first(), 1200);
 await say("Shipments on the road are not counted as cover, because they can slip. Nothing is cancelled in SCO.", 4200);
+await page.getByTestId("buying-callsheet").evaluate((t) => t.scrollIntoView({ block: "center", behavior: "smooth" }));
+await wait(900);
+await say("Who to call: the suppliers holding the most value that can be pushed out. Safe to stop means the stock still covers it if the shelf-life rule gets a week stricter.", 6000);
+await go("/whatif?tab=promise&asOf=2026-12-14%2008%3A00%3A00");
+await page.getByTestId("promise-headline").waitFor();
+await say("A store asks for 1,000 baskets by Friday. Can Sam promise it? " + (await page.getByTestId("promise-headline").innerText()).replace(/\s+/g, " "), 8200);
+await click(page.getByRole("button", { name: /increase baskets/i }), 300);
+await click(page.getByRole("button", { name: /increase baskets/i }), 300);
+await click(page.getByRole("button", { name: /increase baskets/i }), 600);
+await page.getByTestId("promise-headline").filter({ hasText: "1,300" }).waitFor();
+await wait(900);
+await say("Ask for 300 more and the odds fall. " + (await page.getByTestId("promise-headline").innerText()).replace(/\s+/g, " ").split(": ")[0] + ".", 5200);
+await say("Every late shipment is delayed as its own supplier has been late before, 80 times over. Nothing is written to SCO.", 4600);
 await quiet();
 
 // 7. Decide
+part("What changed, and the decision");
 await go("/activity");
 await say("Everything Sam marked done is logged here: who did it, and what it did to the open list, before and after.", 5000);
 await go("/production");
@@ -158,6 +186,13 @@ await say("RushDesk runs on Supply Chain Orchestrator: KPI, next-lot API, humidi
 await quiet();
 
 const elapsed = Date.now() - started;
+const stamp = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+let table = "", last = "";
+for (const row of log) {
+  if (row.scene !== last) { table += `\n### ${row.scene}\n\n| Time | Caption on screen, and the line to read aloud |\n|---|---|\n`; last = row.scene; }
+  table += `| ${stamp(row.at)} | ${row.text.replace(/\|/g, "/")} |\n`;
+}
+writeFileSync(join(out, "video-script.md"), `# RushDesk video: script synchronized with the recording\n\nTotal length ${stamp(elapsed / 1000)}. Generated by \`scripts/record-video.mjs\`: each row is the second its caption appears, so a voice-over that reads the rows in order stays in step. A caption stays on screen about as long as it takes to read it aloud.\n${table}`);
 await context.close();
 await browser.close();
 const file = readdirSync(work).filter((f) => f.endsWith(".webm")).map((f) => join(work, f)).sort().pop();
