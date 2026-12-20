@@ -98,8 +98,8 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | IPM Package Deployment (2) | {{IPM_STATUS}} | |
 | Business Intelligence Visualization (3) | Power BI report on SCO data (KPI API and Data API): [`bi/powerbi/`](bi/powerbi/README.md). {{PBI_STATUS}} Apache Superset in `bi/` stays as an extra: <http://109.123.244.170:8088/superset/dashboard/supplier-call-list/> | |
 | Complete the Survey (1) | {{SURVEY_STATUS}} | |
-| First Article on Developer Community (2) | {{ARTICLE1_STATUS}} | |
-| Second Article on Developer Community (1) | {{ARTICLE2_STATUS}} | |
+| First Article on Developer Community (2) | https://community.intersystems.com/post/data-monday-morning-rushdesk-intersystems-supply-chain-orchestrator | + |
+| Second Article on Developer Community (1) | https://community.intersystems.com/post/what-if-supplier-late-simulations-power-bi-and-two-bugs-supply-chain-orchestrator | + |
 | Video (3) | Under 5 minutes, the real application with captions: https://youtu.be/X89LdWS_pA4 | + |
 
 IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. After publishing: `zpm "install rushdesk"`. To check that it worked: `curl localhost:52773/api/rushdesk/v1/health` answers `"status":"ok"`, and signing in as `demo` / `demo` at `POST /api/rushdesk/v1/auth/login` returns a token that opens `/api/rushdesk/v1/items/PART003/next-lot` (it names `LOT-111F92EF`). The interface is at `http://localhost:52773/rushdesk/`.
