@@ -51,3 +51,7 @@ deploy/webgateway/durable/
 
 # sign-in state of the end-to-end tests
 **/e2e/.auth/
+
+# allowed: the rules document and the MCP server
+!/DETAILS.md
+!/mcp/

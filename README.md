@@ -122,9 +122,9 @@ IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO 
 - Only the interface and the API are public. The SCO portal and its APIs stay on `127.0.0.1`.
 - The API needs a token from `POST /api/rushdesk/v1/auth/login`, except health, the OpenAPI description and the sign-in itself. Accounts, roles and how to switch sign-in off are in [DETAILS.md](DETAILS.md#sign-in).
 
-## Ask it from an assistant (MCP)
+## Ask it from an MCP client
 
-`mcp/rushdesk_mcp.py` is an MCP server (standard library only, no install step) that wraps the REST API with seven tools: `list_actions`, `can_we_ship`, `which_truck_first`, `stop_buying`, `next_lot`, `mark_done` and `reopen`. It signs in like the browser does, so the roles apply: the last two need a manager. Add it to an MCP client such as Claude Desktop or Claude Code:
+`mcp/rushdesk_mcp.py` is an MCP server (standard library only, no install step) that wraps the REST API with seven tools: `list_actions`, `can_we_ship`, `which_truck_first`, `stop_buying`, `next_lot`, `mark_done` and `reopen`. It signs in like the browser does, so the roles apply: the last two need a manager. Add it to any MCP client:
 
 ```json
 {"mcpServers": {"rushdesk": {"command": "python3", "args": ["mcp/rushdesk_mcp.py"],
