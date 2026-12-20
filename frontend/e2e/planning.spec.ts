@@ -62,6 +62,16 @@ test.describe("What if: stop buying", () => {
   });
 });
 
+test.describe("What if: can we promise it", () => {
+  test("answers with odds, what limits the request and a ladder of quantities", async ({ page }) => {
+    await open(page, "/whatif?tab=promise");
+    await expect(page.getByTestId("promise-headline")).toContainText("% odds of shipping");
+    await expect(page.getByTestId("ladder-row")).toHaveCount(5);
+    await page.getByRole("button", { name: /increase baskets/i }).click();
+    await expect(page.getByTestId("promise-headline")).toContainText("% odds of shipping 1,100");
+  });
+});
+
 test.describe("Activity", () => {
   test("logs marking an action done and reopening it, with the open list before and after", async ({ page }) => {
     await open(page);

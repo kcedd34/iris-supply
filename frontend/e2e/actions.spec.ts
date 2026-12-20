@@ -29,8 +29,10 @@ test.describe("Today's list", () => {
     await card.getByRole("button", { name: "Mark done" }).click();
     await expect(card).toHaveAttribute("data-done", "true");
     await expect(card.getByRole("button", { name: "Reopen" })).toBeVisible();
-    const cards = page.getByTestId("action");
-    await expect(cards.last()).toContainText("already expired");
+    // Done actions sink: no open action may come after a done one (which done action is last depends on their values).
+    const states = await page.getByTestId("action").evaluateAll((els) => els.map((e) => e.getAttribute("data-done")));
+    expect(states.indexOf("true")).toBeGreaterThan(-1);
+    expect(states.slice(states.indexOf("true")).every((v) => v === "true")).toBe(true);
     const issues = await (await request.get("/api/rushdesk/v1/brief")).json();
     expect(issues.actions.find((a: { id: string }) => a.id === "expired").issueStatus).toBe("closed");
     await card.getByRole("button", { name: "Reopen" }).click();

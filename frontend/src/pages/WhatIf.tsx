@@ -7,7 +7,7 @@ import { useAsOf } from "../state/asof";
 import { Bar, Callout, Card, CardHead, Chip, ErrorBox, PageHead, Skeleton, Stat } from "../ui/Primitives";
 import { Combobox } from "../ui/Combobox";
 import { Stepper } from "../ui/Stepper";
-import { BuyingPanel, TrucksPanel } from "./Planning";
+import { BuyingPanel, PromisePanel, TrucksPanel } from "./Planning";
 
 export function addDays(day: string, n: number): string {
   const d = new Date(`${day}T12:00:00Z`);
@@ -397,16 +397,16 @@ function ShortagePanel() {
 export function WhatIfPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab");
-  const tab = raw === "delay" || raw === "shortage" || raw === "hold" || raw === "trucks" || raw === "buying" ? raw : "receipt";
+  const tab = raw === "delay" || raw === "shortage" || raw === "hold" || raw === "trucks" || raw === "buying" || raw === "promise" ? raw : "receipt";
   return (
     <div className="stack" style={{ gap: 20 }}>
       <PageHead title="What if" lead="Test a decision before you make it. Open store orders are covered oldest ship date first, each from the oldest lot that still has the shelf life it needs on the day it ships. Nothing is reserved or written to SCO." />
       <div role="tablist" className="tabs" aria-label="What-if tools">
-        {[["receipt", "A receipt arrives"], ["hold", "Hold a lot"], ["delay", "Shipments run late"], ["shortage", "Fix the shortage"], ["trucks", "Which truck first"], ["buying", "Stop buying"]].map(([id, label]) => (
+        {[["receipt", "A receipt arrives"], ["hold", "Hold a lot"], ["delay", "Shipments run late"], ["shortage", "Fix the shortage"], ["trucks", "Which truck first"], ["buying", "Stop buying"], ["promise", "Can we promise it?"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => setParams(id === "receipt" ? {} : { tab: id })}>{label}</button>
         ))}
       </div>
-      {tab === "receipt" ? <ReceiptPanel /> : tab === "hold" ? <HoldPanel /> : tab === "delay" ? <DelayPanel /> : tab === "trucks" ? <TrucksPanel /> : tab === "buying" ? <BuyingPanel /> : <ShortagePanel />}
+      {tab === "receipt" ? <ReceiptPanel /> : tab === "hold" ? <HoldPanel /> : tab === "delay" ? <DelayPanel /> : tab === "trucks" ? <TrucksPanel /> : tab === "buying" ? <BuyingPanel /> : tab === "promise" ? <PromisePanel /> : <ShortagePanel />}
     </div>
   );
 }

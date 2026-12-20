@@ -9,6 +9,7 @@ import time
 from collections.abc import MutableMapping
 
 from . import activity, auth, brief, buying, delivery, humidity, lots, whatif
+from . import promise as promise_mod
 
 PRESETS = [
     {"id": "snapshot", "label": "Friday Dec 11, 09:00", "asOf": "2026-12-11 09:00:00",
@@ -111,6 +112,11 @@ def handle(name: str, params: dict, as_of: str, cfg: dict, execute=_execute, spe
         return body
     if name == "simulate-trucks":
         _, body = whatif.rank_trucks(execute, as_of, cfg, min_days, _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS))
+        return body
+    if name == "promise":
+        start = brief.day_of(as_of)
+        _, body = promise_mod.promise(execute, as_of, cfg, params.get("item"), params.get("qty") or 100,
+                                      params.get("by") or (start + timedelta(days=7)).isoformat(), min_days)
         return body
     if name == "stop-buying":
         _, body = buying.covered_purchases(execute, as_of, cfg, min_days, _int(params.get("horizonDays"), whatif.DEFAULT_HORIZON_DAYS))

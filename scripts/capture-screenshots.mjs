@@ -34,6 +34,7 @@ await shot("what-if", "/whatif");
 await shot("hold-a-lot", "/whatif?tab=hold");
 await shot("which-truck", "/whatif?tab=trucks");
 await shot("stop-buying", "/whatif?tab=buying");
+await shot("can-we-promise", "/whatif?tab=promise&asOf=2026-12-14%2008:00:00");
 await shot("activity", "/activity");
 await shot("login", "/login", { signedIn: false, full: false });
 await shot("what-if-delay", "/whatif?tab=delay");

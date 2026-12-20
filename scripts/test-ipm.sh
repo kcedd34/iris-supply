@@ -29,7 +29,15 @@ OS
 for i in $(seq 1 20); do
   # The API asks for a sign-in: take a token as the demo manager, then call the next-lot API with it.
   out=$(docker exec "$NAME" sh -c 'T=$(curl -sf -X POST -H "Content-Type: application/json" -d "{\"username\":\"demo\",\"password\":\"demo\"}" http://localhost:52773/api/rushdesk/v1/auth/login | sed -n "s/.*\"token\":\"\([^\"]*\)\".*/\1/p"); curl -sf -H "Authorization: Bearer $T" http://localhost:52773/api/rushdesk/v1/items/PART003/next-lot' || true)
-  echo "$out" | grep -q LOT-111F92EF && { echo "IPM install verified: next lot is LOT-111F92EF"; exit 0; }
+  if echo "$out" | grep -q LOT-111F92EF; then
+    echo "IPM install verified: next lot is LOT-111F92EF"
+    # The newest routes too: the odds of shipping a request, the stop-buying call sheet and the decide-by line.
+    more=$(docker exec "$NAME" sh -c 'T=$(curl -sf -X POST -H "Content-Type: application/json" -d "{\"username\":\"demo\",\"password\":\"demo\"}" http://localhost:52773/api/rushdesk/v1/auth/login | sed -n "s/.*\"token\":\"\([^\"]*\)\".*/\1/p"); for u in "simulate/promise?item=PROD007&qty=1000&by=2026-12-18&asOf=2026-12-14%2008:00:00" "purchasing/covered" "brief?asOf=2026-12-14%2008:00:00"; do curl -sf -H "Authorization: Bearer $T" "http://localhost:52773/api/rushdesk/v1/$u"; echo; done' || true)
+    echo "$more" | grep -q '"oddsPct"' && echo "$more" | grep -q '"bySupplier"' && echo "$more" | grep -q '"decideBy"' \
+      && { echo "IPM install verified: promise, call sheet and decide-by answer"; exit 0; }
+    echo "IPM install is missing the newest routes" >&2
+    exit 1
+  fi
   sleep 3
 done
 echo "IPM install did not produce a working API" >&2

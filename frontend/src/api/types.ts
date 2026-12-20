@@ -246,3 +246,9 @@ export interface ActivityEntry {
 export interface ActivityLog {
   entries: ActivityEntry[]; total: number; summary: { done: number; value: number; tracked: number; reopened: number }; note: string;
 }
+
+export interface PromiseOdds {
+  asOf: string; item: string; name: string; quantity: number; by: string; oddsPct: number; verdict: "likely" | "possible" | "unlikely";
+  onPlan: boolean; trials: number; ordersAhead: number; limiting: { item: string; name: string; sharePct: number }[];
+  ladder: { quantity: number; oddsPct: number; onPlan: boolean }[]; biggestSafe: number | null; policy: { minShelfDays: number }; note: string;
+}

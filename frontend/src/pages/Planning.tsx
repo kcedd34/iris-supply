@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { useCoveredBuying, useTrucksSim } from "../api/hooks";
+import { useMemo, useState } from "react";
+import { useCoveredBuying, useItems, useMeta, usePromise, useTrucksSim } from "../api/hooks";
 import type { CoveredPart, Truck } from "../api/types";
-import { count, money, plural, shortDate } from "../lib/format";
+import { count, dateOnly, money, plural, shortDate } from "../lib/format";
 import { useAsOf } from "../state/asof";
 import { Callout, Card, CardHead, Chip, ErrorBox, Skeleton, Stat } from "../ui/Primitives";
+import { Combobox } from "../ui/Combobox";
 import { Stepper } from "../ui/Stepper";
 
 function TruckRow({ truck, rank }: { truck: Truck; rank: number }) {
@@ -140,6 +141,75 @@ export function BuyingPanel() {
           <p className="muted small" style={{ maxWidth: 680 }}>{data.note} Raise the look-ahead to see which parts the later orders still need.</p>
         </>
       ) : !sim.isError && <Skeleton height={260} />}
+    </div>
+  );
+}
+
+const plusDays = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+export function PromisePanel() {
+  const { asOf } = useAsOf();
+  const meta = useMeta(asOf);
+  const base = dateOnly(meta.data?.asOf ?? asOf ?? "2026-12-11");
+  const items = useItems();
+  const [item, setItem] = useState("PROD007");
+  const [qty, setQty] = useState(1000);
+  const [byText, setBy] = useState<string | undefined>();
+  const [minDays, setMinDays] = useState(21);
+  const by = byText ?? plusDays(base, 4);
+  const sim = usePromise(item, qty, by, minDays, asOf);
+  const options = useMemo(() => (items.data?.items ?? []).filter((i) => i.type !== "Part" && !i.id.startsWith("PART")).map((i) => ({ value: i.id, label: i.name, hint: i.id })), [items.data]);
+  const data = sim.data;
+  return (
+    <div className="stack" data-testid="promise-panel">
+      <Card>
+        <CardHead title="A request to test" note="A store asks for a quantity of one basket by a date. The orders already due by then are served first." />
+        <div className="card-body">
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <div style={{ minWidth: 260, flex: "1 1 260px" }}>
+              <Combobox label="Basket" options={options} value={item} onChange={setItem} placeholder="Type a name or id, for example winter" />
+            </div>
+            <Stepper label="Baskets" value={qty} onChange={setQty} step={100} max={100000} />
+            <div className="field"><label htmlFor="pr-by">Ship by</label><input id="pr-by" type="date" className="input" value={by} min={base} onChange={(e) => e.target.value && setBy(e.target.value)} /></div>
+            <Stepper label="Minimum shelf life (days)" value={minDays} min={0} max={120} step={7} onChange={setMinDays} />
+          </div>
+        </div>
+      </Card>
+      {sim.isError && <ErrorBox error={sim.error} retry={() => sim.refetch()} />}
+      {data ? (
+        <>
+          <Callout tone={data.verdict === "likely" ? "ok" : data.verdict === "possible" ? "warn" : "bad"}>
+            <span data-testid="promise-headline">
+              <strong>{data.oddsPct}% odds</strong> of shipping {count(data.quantity)} {data.name} by {shortDate(data.by)}: {data.verdict}.{" "}
+              {data.onPlan ? "On the shipment dates as estimated, it can be done." : "Even on the estimated shipment dates, it cannot be done."}
+              {data.limiting.length > 0 && <> Held back by {data.limiting.map((l) => `${l.name} (${l.sharePct}% of runs)`).join(", ")}.</>}
+            </span>
+          </Callout>
+          <div className="stats">
+            <Stat label="Odds" value={`${data.oddsPct}%`} tone={data.verdict === "likely" ? "good" : data.verdict === "possible" ? "watch" : "poor"} note={`${data.trials} simulated weeks`} />
+            <Stat label="Orders served first" value={count(data.ordersAhead)} note={`due by ${shortDate(data.by)}`} />
+            <Stat label="Safe quantity" value={data.biggestSafe ? count(data.biggestSafe) : "None tried"} note="odds of 80% or more" />
+          </div>
+          <Card>
+            <CardHead title="What other quantities would do" note="The same date and the same shipments." />
+            <div className="table-wrap">
+              <table className="table" data-testid="promise-ladder">
+                <thead><tr><th className="num">Baskets</th><th className="num">Odds</th><th>On the estimated dates</th></tr></thead>
+                <tbody>
+                  {data.ladder.map((r) => (
+                    <tr key={r.quantity} data-testid="ladder-row"><td className="num">{count(r.quantity)}</td><td className="num">{r.oddsPct}%</td><td>{r.onPlan ? "Yes" : "No"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          <p className="muted small" style={{ maxWidth: 680 }}>{data.note}</p>
+        </>
+      ) : !sim.isError && <Skeleton height={220} />}
     </div>
   );
 }

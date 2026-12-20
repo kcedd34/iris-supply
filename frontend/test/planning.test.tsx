@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ActivityLog, CoveredBuying, Truck, TrucksSim } from "../src/api/types";
+import type { PromiseOdds, ActivityLog, CoveredBuying, Truck, TrucksSim } from "../src/api/types";
 import { ActivityPage } from "../src/pages/Activity";
 import { WhatIfPage } from "../src/pages/WhatIf";
 import { renderWithApp } from "./render";
@@ -142,5 +142,33 @@ describe("activity", () => {
     serve({ "/activity": log({ total: 120 }) });
     renderWithApp(<ActivityPage />, "/activity");
     expect(await screen.findByText(/2 entries of 120, newest first/)).toBeInTheDocument();
+  });
+});
+
+const odds = (over: Partial<PromiseOdds> = {}): PromiseOdds => ({
+  asOf: "2026-12-14 08:00:00", item: "PROD007", name: "Winter Wonderland Grand Basket", quantity: 1000, by: "2026-12-18", oddsPct: 84, verdict: "likely",
+  onPlan: true, trials: 80, ordersAhead: 12, limiting: [{ item: "PART001", name: "Candy Canes (12 ct)", sharePct: 16 }],
+  ladder: [{ quantity: 500, oddsPct: 100, onPlan: true }, { quantity: 1000, oddsPct: 84, onPlan: true }, { quantity: 1250, oddsPct: 0, onPlan: false }],
+  biggestSafe: 1000, policy: { minShelfDays: 21 }, note: "Nothing is written to SCO.", ...over,
+});
+
+describe("can we promise it", () => {
+  it("says the odds, what holds the request back and what other quantities would do", async () => {
+    const seen = serve({ "/meta": { asOf: "2026-12-14" }, "/items": { items: [{ id: "PROD007", name: "Winter Wonderland Grand Basket", family: null, type: "Product" }] }, "/simulate/promise": odds() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=promise");
+    const head = await screen.findByTestId("promise-headline");
+    expect(head).toHaveTextContent("84% odds of shipping 1,000 Winter Wonderland Grand Basket");
+    expect(head).toHaveTextContent("Held back by Candy Canes (12 ct) (16% of runs)");
+    expect(head).toHaveTextContent("On the shipment dates as estimated, it can be done.");
+    expect(screen.getAllByTestId("ladder-row")).toHaveLength(3);
+    expect(screen.getByText("Safe quantity").closest("div")).toHaveTextContent("1,000");
+    expect(seen.some((u) => u.includes("/simulate/promise"))).toBe(true);
+  });
+
+  it("warns when even the estimated dates cannot cover it", async () => {
+    serve({ "/meta": { asOf: "2026-12-14" }, "/items": { items: [] }, "/simulate/promise": odds({ oddsPct: 0, verdict: "unlikely", onPlan: false, limiting: [], biggestSafe: null }) });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=promise");
+    expect(await screen.findByTestId("promise-headline")).toHaveTextContent("Even on the estimated shipment dates, it cannot be done.");
+    expect(screen.getByText("None tried")).toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "./client";
 import type {
-  ActivityLog, Brief, CoveredBuying, DelaySim, HoldSim, Shortage, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
+  ActivityLog, Brief, CoveredBuying, PromiseOdds, DelaySim, HoldSim, Shortage, Expiring, Humidity, ItemInfo, ItemLots, Issues, Kpi, Meta, NextLot, Pick, ProductionStats, ReceiptSim,
   RefreshResult, Sales, SupplierDetail, Supplier, RevenueRow, TrucksSim,
 } from "./types";
 
@@ -103,6 +103,15 @@ export const useTrucksSim = (minDays: number, asOf?: string) =>
   useQuery({
     queryKey: ["sim-trucks", minDays, asOf],
     queryFn: () => get<TrucksSim>("/simulate/trucks", { minDays, asOf }, true),
+    staleTime: STALE,
+    placeholderData: (previous) => previous,
+  });
+
+export const usePromise = (item: string, qty: number, by: string, minDays: number, asOf?: string) =>
+  useQuery({
+    queryKey: ["promise", item, qty, by, minDays, asOf],
+    queryFn: () => get<PromiseOdds>("/simulate/promise", { item, qty, by, minDays, asOf }, true),
+    enabled: !!item && qty > 0 && !!by,
     staleTime: STALE,
     placeholderData: (previous) => previous,
   });

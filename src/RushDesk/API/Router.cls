@@ -41,6 +41,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/v1/simulate/delay" Method="GET" Call="SimulateDelay"/>
   <Route Url="/v1/simulate/hold" Method="GET" Call="SimulateHold"/>
   <Route Url="/v1/simulate/trucks" Method="GET" Call="SimulateTrucks"/>
+  <Route Url="/v1/simulate/promise" Method="GET" Call="SimulatePromise"/>
   <Route Url="/v1/purchasing/covered" Method="GET" Call="CoveredPurchases"/>
   <Route Url="/v1/activity" Method="GET" Call="Activity"/>
   <Route Url="/v1/shortage" Method="GET" Call="Shortage"/>
@@ -340,6 +341,12 @@ ClassMethod SimulateTrucks() As %Status
     quit ..Answer("simulate-trucks",{"minDays":(..Param("minDays")),"horizonDays":(..Param("horizonDays"))})
 }
 
+/// The odds of shipping a quantity of one basket by a date, with the shipments on the road delayed as their suppliers have been late before.
+ClassMethod SimulatePromise() As %Status
+{
+    quit ..Answer("promise",{"item":(..Param("item")),"qty":(..Param("qty")),"by":(..Param("by")),"minDays":(..Param("minDays"))})
+}
+
 /// Purchase order lines that can wait because stock and the shipments on the road already cover the open orders.
 ClassMethod CoveredPurchases() As %Status
 {
@@ -590,6 +597,20 @@ XData Spec [ MimeType = application/json ]
      "description": "Unknown part"
     }
    }
+  }
+ },
+ "/v1/simulate/promise": {
+  "get": {
+   "summary": "Can we ship N baskets of a product by a date, and how likely is it",
+   "description": "Serves the open orders due by that date first, then asks for the new quantity. Each shipment on the road is delayed by a number of days drawn from its supplier's own past lateness and the plan is rerun 80 times. oddsPct is the share of runs that cover the request whole. The draw is seeded from the question. Read-only.",
+   "parameters": [
+    {"name": "item", "in": "query", "required": true, "schema": {"type": "string", "example": "PROD007"}},
+    {"name": "qty", "in": "query", "schema": {"type": "number", "default": 100}},
+    {"name": "by", "in": "query", "schema": {"type": "string", "example": "2026-12-18"}, "description": "Ship by this day. Default: a week after asOf."},
+    {"name": "minDays", "in": "query", "schema": {"type": "integer", "default": 21}},
+    {"name": "asOf", "in": "query", "schema": {"type": "string", "example": "2026-12-14 08:00:00"}}
+   ],
+   "responses": {"200": {"description": "The odds, what limits the request and a ladder of other quantities"}, "404": {"description": "Not a basket with a recipe"}}
   }
  },
  "/v1/simulate/trucks": {

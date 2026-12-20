@@ -26,6 +26,8 @@
 
 ![What if: purchase lines that can wait](docs-assets/stop-buying.png)
 
+![What if: the odds of shipping a quantity by a date](docs-assets/can-we-promise.png)
+
 ![Activity: what changed and what it did to the open list](docs-assets/activity.png)
 
 ![Sign in](docs-assets/login.png)
@@ -38,7 +40,7 @@
 4. Press **Monday Dec 14, 08:00** at the top. The brief now says the air is damp right now: a 37-hour storm with a 96% peak.
 5. Open **Humidity**, press **Show lots at risk** on a spell, then **Refresh weather**. The refresh runs the SCO production and reports which issues it created, refreshed or closed.
 6. Open **Issues**. The same alerts are in SCO Issue Management.
-7. Open **What if**. On **A receipt arrives**, press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held; the note under the verdict gives the fewest units that cover the same orders. **Hold a lot** ranks the lots of a part by what holding them would cost. **Shipments run late** shows after how many days orders break. **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it. **Which truck first** ranks every shipment on the road by the orders it would free, and **Stop buying** lists the purchase lines that can wait, marks which parts stay covered under a stricter shelf-life rule, and gives the suppliers to call. Every action on the brief says by when to decide. Then open **Activity** to see what was done and what it did to the open list.
+7. Open **What if**. On **A receipt arrives**, press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held; the note under the verdict gives the fewest units that cover the same orders. **Hold a lot** ranks the lots of a part by what holding them would cost. **Shipments run late** shows after how many days orders break. **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it. **Which truck first** ranks every shipment on the road by the orders it would free, and **Stop buying** lists the purchase lines that can wait, marks which parts stay covered under a stricter shelf-life rule, and gives the suppliers to call. **Can we promise it?** answers a store that asks for N baskets by a date with odds, what holds the request back and a ladder of other quantities. Every action on the brief says by when to decide. Then open **Activity** to see what was done and what it did to the open list.
 8. Open **Production errors** for the errors and warnings of the SCO production, by host and over time.
 9. Press `Ctrl K` anywhere to jump to a supplier, an item or a page.
 
@@ -120,14 +122,25 @@ IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO 
 - Only the interface and the API are public. The SCO portal and its APIs stay on `127.0.0.1`.
 - The API needs a token from `POST /api/rushdesk/v1/auth/login`, except health, the OpenAPI description and the sign-in itself. Accounts, roles and how to switch sign-in off are in [DETAILS.md](DETAILS.md#sign-in).
 
+## Ask it from an assistant (MCP)
+
+`mcp/rushdesk_mcp.py` is an MCP server (standard library only, no install step) that wraps the REST API with seven tools: `list_actions`, `can_we_ship`, `which_truck_first`, `stop_buying`, `next_lot`, `mark_done` and `reopen`. It signs in like the browser does, so the roles apply: the last two need a manager. Add it to an MCP client such as Claude Desktop or Claude Code:
+
+```json
+{"mcpServers": {"rushdesk": {"command": "python3", "args": ["mcp/rushdesk_mcp.py"],
+  "env": {"RUSHDESK_URL": "http://localhost:8080", "RUSHDESK_USER": "demo", "RUSHDESK_PASSWORD": "demo", "RUSHDESK_AS_OF": "2026-12-14 08:00:00"}}}}
+```
+
+Then ask, for example, "Can we ship 1,000 Winter Wonderland baskets by December 18?"
+
 ## Tests
 
 | Suite | Command | Count |
 |---|---|---|
-| Python (business rules and sign-in, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 210 |
+| Python (business rules and sign-in, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 236 |
 | ObjectScript (installed system: API, sign-in, KPIs, issues, production) | `scripts/test-objectscript.sh` | 11 classes |
-| Interface components | `cd frontend && npm test` | 111 |
-| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 166 |
+| Interface components | `cd frontend && npm test` | 113 |
+| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 167 |
 
 ## Repository
 
@@ -136,6 +149,7 @@ src/RushDesk/       ObjectScript: install, REST router, integration production i
 src/python/         Embedded Python modules
 data/               CrunchCo dataset, extended dataset, recorded weather, humidity cube definition
 frontend/ ui/       React interface and its prebuilt copy
+mcp/                MCP server over the REST API
 tests/              Python and ObjectScript tests
 bi/                 Apache Superset setup
 deploy/ docker/     Web gateway, entrance proxy, image build scripts

@@ -27,7 +27,14 @@ test.describe("Issues", () => {
 
   test("the menu badge counts the open issues", async ({ page }) => {
     await open(page);
-    await expect(page.getByRole("navigation", { name: "Main" }).getByLabel(/open/)).toHaveText("4");
+    // The count depends on how many actions earlier tests left closed, so it is compared with what the API says is open.
+    const open_ = await page.evaluate(async () => {
+      const { token } = JSON.parse(localStorage.getItem("rushdesk.session") ?? "{}");
+      const res = await fetch("/api/rushdesk/v1/issues", { headers: { Authorization: `Bearer ${token}` } });
+      return (await res.json()).open as number;
+    });
+    expect(open_).toBeGreaterThanOrEqual(4);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByLabel(/open/)).toHaveText(String(open_));
   });
 });
 
