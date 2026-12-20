@@ -34,7 +34,7 @@
 
 ## For judges: two minutes
 
-1. Open the demo: **http://109.123.244.170/** and sign in with **`demo` / `demo`** (the screen offers it with one click; `guest` / `guest` can only look). Video: **{{VIDEO_URL}}**.
+1. Open the demo: **http://109.123.244.170/** and sign in with **`demo` / `demo`** (the screen offers it with one click; `guest` / `guest` can only look). Video: **https://youtu.be/X89LdWS_pA4**.
 2. The **Monday brief** opens with the to-do list, biggest money at stake first. Press **Mark done** on an item and its SCO issue closes; **Reopen** undoes it.
 3. Open **Next lot**. The packer gets `LOT-111F92EF` for the cookies, with the aisle and bay. The line under it counts the five lots it skipped because they expire inside three weeks.
 4. Press **Monday Dec 14, 08:00** at the top. The brief now says the air is damp right now: a 37-hour storm with a 96% peak.
@@ -100,7 +100,7 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Complete the Survey (1) | {{SURVEY_STATUS}} | |
 | First Article on Developer Community (2) | {{ARTICLE1_STATUS}} | |
 | Second Article on Developer Community (1) | {{ARTICLE2_STATUS}} | |
-| Video (3) | {{VIDEO_URL}} | |
+| Video (3) | https://youtu.be/X89LdWS_pA4 | |
 
 IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. After publishing: `zpm "install rushdesk"`. To check that it worked: `curl localhost:52773/api/rushdesk/v1/health` answers `"status":"ok"`, and signing in as `demo` / `demo` at `POST /api/rushdesk/v1/auth/login` returns a token that opens `/api/rushdesk/v1/items/PART003/next-lot` (it names `LOT-111F92EF`). The interface is at `http://localhost:52773/rushdesk/`.
 
