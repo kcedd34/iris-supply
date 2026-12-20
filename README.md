@@ -95,14 +95,14 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Online Demo (2) | http://109.123.244.170/ , sign in with `demo` / `demo` (or `guest` / `guest`, read only) | + |
 | Implement an InterSystems Community Idea (4) | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772), status *Community Opportunity*: an error statistics visualizer for the production. For Sam it answers "is the data behind this brief healthy?": the **Production errors** page (`/rushdesk/#/production`) shows errors, warnings and alerts per host, over time, and the most repeated messages. Also `GET /api/rushdesk/v1/production` and the KPI `RushDesk Production Errors` on the IRIS BI dashboard. | + |
 | Find a Bug in Supply Chain Orchestrator (up to 3) | [sco-bug-reports #63](https://github.com/intersystems-community/sco-bug-reports/issues/63) and [#64](https://github.com/intersystems-community/sco-bug-reports/issues/64), each with steps to reproduce on a clean container | + |
-| IPM Package Deployment (2) | {{IPM_STATUS}} | |
+| IPM Package Deployment (2) | Published in the InterSystems Community package registry: `zpm install rushdesk` (version 1.0.0, <https://pm.community.intersystems.com/packages/rushdesk>). The package is described by [`module.xml`](module.xml), and `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. | + |
 | Business Intelligence Visualization (3) | Power BI report on SCO data (KPI API and Data API): [`bi/powerbi/`](bi/powerbi/README.md). {{PBI_STATUS}} Apache Superset in `bi/` stays as an extra: <http://109.123.244.170:8088/superset/dashboard/supplier-call-list/> | |
 | Complete the Survey (1) | {{SURVEY_STATUS}} | |
 | First Article on Developer Community (2) | https://community.intersystems.com/post/data-monday-morning-rushdesk-intersystems-supply-chain-orchestrator | + |
 | Second Article on Developer Community (1) | https://community.intersystems.com/post/what-if-supplier-late-simulations-power-bi-and-two-bugs-supply-chain-orchestrator | + |
 | Video (3) | Under 5 minutes, the real application with captions: https://youtu.be/X89LdWS_pA4 | + |
 
-IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. After publishing: `zpm "install rushdesk"`. To check that it worked: `curl localhost:52773/api/rushdesk/v1/health` answers `"status":"ok"`, and signing in as `demo` / `demo` at `POST /api/rushdesk/v1/auth/login` returns a token that opens `/api/rushdesk/v1/items/PART003/next-lot` (it names `LOT-111F92EF`). The interface is at `http://localhost:52773/rushdesk/`.
+IPM: the package is published in the InterSystems Community registry, so on a running SCO `zpm "install rushdesk"` installs it. `scripts/test-ipm.sh` does the same from this repository on a clean SCO and checks the API. To check that it worked: `curl localhost:52773/api/rushdesk/v1/health` answers `"status":"ok"`, and signing in as `demo` / `demo` at `POST /api/rushdesk/v1/auth/login` returns a token that opens `/api/rushdesk/v1/items/PART003/next-lot` (it names `LOT-111F92EF`). The interface is at `http://localhost:52773/rushdesk/`.
 
 ## How it works
 
