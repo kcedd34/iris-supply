@@ -97,7 +97,7 @@ How the rules are applied is in [DETAILS.md](DETAILS.md).
 | Find a Bug in Supply Chain Orchestrator (up to 3) | [sco-bug-reports #63](https://github.com/intersystems-community/sco-bug-reports/issues/63) and [#64](https://github.com/intersystems-community/sco-bug-reports/issues/64), each with steps to reproduce on a clean container | + |
 | IPM Package Deployment (2) | Published in the InterSystems Community package registry: `zpm install rushdesk` (version 1.0.0, <https://pm.community.intersystems.com/packages/rushdesk>). The package is described by [`module.xml`](module.xml), and `scripts/test-ipm.sh` installs it on a clean SCO and checks the API. | + |
 | Business Intelligence Visualization (3) | Power BI report on SCO data (KPI API and Data API): [`bi/powerbi/`](bi/powerbi/README.md). {{PBI_STATUS}} Apache Superset in `bi/` stays as an extra: <http://109.123.244.170:8088/superset/dashboard/supplier-call-list/> | |
-| Complete the Survey (1) | {{SURVEY_STATUS}} | |
+| Complete the Survey (1) | Completed by the author on December 20, 2026, with the contest form <https://forms.cloud.microsoft/r/AGuRKF5Jpn>. | + |
 | First Article on Developer Community (2) | https://community.intersystems.com/post/data-monday-morning-rushdesk-intersystems-supply-chain-orchestrator | + |
 | Second Article on Developer Community (1) | https://community.intersystems.com/post/what-if-supplier-late-simulations-power-bi-and-two-bugs-supply-chain-orchestrator | + |
 | Video (3) | Under 5 minutes, the real application with captions: https://youtu.be/X89LdWS_pA4 | + |
