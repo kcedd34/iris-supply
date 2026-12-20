@@ -92,7 +92,7 @@ export interface Spell {
 
 export interface Action {
   id: string; kind: string; priority: number; title: string; detail: string; who: Contact | null; route: string;
-  valueAtRisk: number; valueBasis: string; issueUid: string; issueStatus: string | null;
+  valueAtRisk: number; valueBasis: string; decideBy?: string; issueUid: string; issueStatus: string | null;
 }
 
 export interface IssueRow { uid: string; description: string; severity: number; urgency: number; status: string; category: string | null; source: string | null; data: string | null }
@@ -229,10 +229,13 @@ export interface PurchaseLine { line: string; order: string; supplier: string; s
 export interface CoveredPart {
   item: string; name: string; demand: number; onHand: number; onTheRoad: number; surplus: number; reason: string;
   lines: number; units: number; value: number; purchaseLines: PurchaseLine[];
+  safe: boolean; stressOnHand: number;
 }
+export interface SupplierCall { supplier: string; supplierName: string; lines: number; units: number; value: number; parts: number }
 export interface CoveredBuying {
-  asOf: string; policy: { minShelfDays: number; horizonDays: number };
-  summary: { parts: number; lines: number; units: number; value: number }; parts: CoveredPart[]; note: string;
+  asOf: string; policy: { minShelfDays: number; horizonDays: number; stressShelfDays: number };
+  summary: { parts: number; lines: number; units: number; value: number; safeParts: number; safeValue: number };
+  parts: CoveredPart[]; bySupplier: SupplierCall[]; note: string;
 }
 
 export interface OpenList { open: number; value: number }

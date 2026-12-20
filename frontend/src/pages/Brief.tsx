@@ -57,6 +57,7 @@ function ActionCard({ action, rank, to }: { action: Action; rank: number; to: (p
         <div className="ticket-kind">{KIND_LABEL[action.kind] ?? action.kind}</div>
         <div className="ticket-title">{action.title}</div>
         <p className="ticket-detail">{action.detail}</p>
+        {action.decideBy && !done && <p className="small" data-testid="decide-by"><strong>Decide by:</strong> {action.decideBy}</p>}
         {action.who && (
           <div className="who">
             <span><strong>{action.who.name}</strong>, {action.who.role}</span>

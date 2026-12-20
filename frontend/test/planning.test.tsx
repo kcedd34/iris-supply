@@ -61,16 +61,28 @@ describe("which truck first", () => {
 });
 
 const buying = (over: Partial<CoveredBuying> = {}): CoveredBuying => ({
-  asOf: "2026-12-11 09:00:00", policy: { minShelfDays: 21, horizonDays: 21 }, summary: { parts: 2, lines: 41, units: 12000, value: 105806.5 },
+  asOf: "2026-12-11 09:00:00", policy: { minShelfDays: 21, horizonDays: 21, stressShelfDays: 28 }, summary: { parts: 2, lines: 41, units: 12000, value: 105806.5, safeParts: 1, safeValue: 58352.5 },
+  bySupplier: [{ supplier: "SUP-0004", supplierName: "Harvest Hollow Nut Co.", lines: 30, units: 9000, value: 70000, parts: 2 }],
   parts: [
     { item: "PART007", name: "Hot Cocoa Mix", demand: 231, onHand: 14468, onTheRoad: 2695, surplus: 14237, reason: "The stock on hand covers the open orders with 14,237 units to spare.",
-      lines: 26, units: 8000, value: 58352.5, purchaseLines: [{ line: "l1", order: "1938d61f-8593", supplier: "SUP-0004", supplierName: "Harvest Hollow Nut Co.", units: 440, value: 5280, due: "2027-01-19" }] },
+      lines: 26, units: 8000, value: 58352.5, safe: true, stressOnHand: 14000, purchaseLines: [{ line: "l1", order: "1938d61f-8593", supplier: "SUP-0004", supplierName: "Harvest Hollow Nut Co.", units: 440, value: 5280, due: "2027-01-19" }] },
     { item: "PART013", name: "Ribbon", demand: 146, onHand: 2040, onTheRoad: 0, surplus: 1894, reason: "The stock on hand covers the open orders with 1,894 units to spare.",
-      lines: 15, units: 4000, value: 47454, purchaseLines: [] },
+      lines: 15, units: 4000, value: 47454, safe: false, stressOnHand: 100, purchaseLines: [] },
   ], note: "Nothing is cancelled or written to SCO.", ...over,
 });
 
 describe("stop buying", () => {
+  it("marks what survives a stricter shelf-life rule and lists who to call", async () => {
+    serve({ "/meta": { asOf: "2026-12-11" }, "/purchasing/covered": buying() });
+    renderWithApp(<WhatIfPage />, "/whatif?tab=buying");
+    await screen.findByTestId("buying-headline");
+    const stress = screen.getAllByTestId("buying-stress");
+    expect(stress[0]).toHaveTextContent("Safe to stop.");
+    expect(stress[1]).toHaveTextContent("Borderline.");
+    expect(screen.getByTestId("callsheet-row")).toHaveTextContent("Harvest Hollow Nut Co.");
+    expect(screen.getByText(/1 of 2 parts are safe to stop/)).toBeInTheDocument();
+  });
+
   it("totals what can wait and explains each part", async () => {
     serve({ "/meta": { asOf: "2026-12-11" }, "/purchasing/covered": buying() });
     renderWithApp(<WhatIfPage />, "/whatif?tab=buying");
@@ -78,11 +90,11 @@ describe("stop buying", () => {
     expect(screen.getByText("Hot Cocoa Mix (PART007)")).toBeInTheDocument();
     expect(screen.getAllByTestId("buying-reason")[0]).toHaveTextContent("14,468 on hand against 231 needed; 2,695 more are on the road");
     expect(screen.getAllByTestId("buying-reason")[1]).not.toHaveTextContent("on the road");
-    expect(screen.getByText("Harvest Hollow Nut Co.")).toBeInTheDocument();
+    expect(screen.getAllByText("Harvest Hollow Nut Co.")).toHaveLength(2);
   });
 
   it("says every part is still needed when nothing is covered", async () => {
-    serve({ "/meta": { asOf: "2026-12-11" }, "/purchasing/covered": buying({ parts: [], summary: { parts: 0, lines: 0, units: 0, value: 0 } }) });
+    serve({ "/meta": { asOf: "2026-12-11" }, "/purchasing/covered": buying({ parts: [], summary: { parts: 0, lines: 0, units: 0, value: 0, safeParts: 0, safeValue: 0 }, bySupplier: [] }) });
     renderWithApp(<WhatIfPage />, "/whatif?tab=buying");
     expect(await screen.findByTestId("buying-headline")).toHaveTextContent("is still needed by the orders of the next 21 days");
   });

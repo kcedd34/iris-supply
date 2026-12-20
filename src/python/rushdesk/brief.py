@@ -373,7 +373,7 @@ def issue_states(execute: Callable[..., Iterable]) -> dict[str, str]:
 
 
 def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity: list[dict], sales_info: dict,
-            costs: dict | None = None, states: dict | None = None) -> list[dict]:
+            costs: dict | None = None, states: dict | None = None, today: str | None = None) -> list[dict]:
     """The to-do list, biggest money at stake first. Each entry says who to call or what to move, and why now."""
     costs, states = costs or {}, states or {}
     todo = []
@@ -388,6 +388,10 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
                           + (f" (up to {_plural(flight['worstDays'], 'day')})." if flight["worstDays"] else ".")
                           + f" {_plural(s['notShipped']['orders'], 'order')} not shipped yet.",
                 "who": s["contact"], "route": f"/suppliers/{s['id']}",
+                "decideBy": ((f"Overdue since {s['notShipped']['nextShipBy']}, an order should already have shipped"
+                              if today and s["notShipped"]["nextShipBy"] < today
+                              else f"Before {s['notShipped']['nextShipBy']}, the next order that must ship") if s["notShipped"]["nextShipBy"]
+                             else "Today, while the shipments are still on the road"),
                 "valueAtRisk": flight["lateValue"], "valueBasis": "Purchase orders on the road that are projected late"})
     by_id = {s["id"]: s for s in supplier_rows}
     parts = {p["item"]: p for p in readiness["parts"]}
@@ -408,6 +412,7 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
                       f"{part.get('demand', 0):.0f} needed in {readiness['horizonDays']} days. "
                       f"${b['revenueAtRisk']:,.0f} of orders depend on it." + waiting,
             "who": source["contact"] if source else None, "route": f"/lots?item={b['limitingPart']}",
+            "decideBy": f"Before {arrival}, when the next delivery lands" if arrival else "Today, nothing is on the road for it",
             "valueAtRisk": b["revenueAtRisk"], "valueBasis": "Store orders that depend on the missing part"})
     spells = [x for x in humidity if x["state"] == "active"][:1]
     upcoming = [x for x in humidity if x["state"] == "upcoming"]
@@ -419,6 +424,8 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
             "title": ("Damp air now" if spell["state"] == "active" else f"Damp air in {spell['startsInHours']} h")
                      + f": {spell['peak']:.0f}% peak for {spell['hours']} h",
             "detail": spell["recommendation"], "who": None, "route": "/humidity", "issueUid": spell["uid"],
+            "decideBy": ("Now, the damp air is already here" if spell["state"] == "active"
+                         else f"Within {_plural(max(int(spell['startsInHours']) - 1, 0), 'hour')}, before the damp air arrives"),
             "valueAtRisk": round(sum(l["quantity"] * costs.get(l["productId"], 0.0) for l in spell["lots"] if l["label"] == "High"), 2),
             "valueBasis": "Purchase cost of the lots at high risk in this spell"})
     if expiring["expiredUnits"] > 0:
@@ -426,7 +433,7 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
             "id": "expired", "kind": "expired-stock", "priority": 2,
             "title": f"{expiring['expiredUnits']:.0f} units are already expired",
             "detail": "Pull them from the racks so they are not packed, and write them off.",
-            "who": None, "route": "/lots",
+            "who": None, "route": "/lots", "decideBy": "Today, before they are packed",
             "valueAtRisk": round(sum(r["expired"] * costs.get(r["item"], 0.0) for r in expiring["items"]), 2),
             "valueBasis": "Purchase cost of the expired units"})
     if sales_info["promisedLate"]:
@@ -434,7 +441,7 @@ def actions(supplier_rows: list[dict], readiness: dict, expiring: dict, humidity
             "id": "late-orders", "kind": "late-orders", "priority": 3,
             "title": f"{sales_info['promisedLate']} store orders are promised after the requested date",
             "detail": f"${sales_info['promisedLateValue']:,.0f} of orders, {sales_info['lateOverWeek']} of them a week or more late. Start with the oldest.",
-            "who": None, "route": "/orders",
+            "who": None, "route": "/orders", "decideBy": "Today, the oldest ones first",
             "valueAtRisk": sales_info["promisedLateValue"], "valueBasis": "Store orders promised after the requested date"})
     for t in todo:
         t["issueUid"] = t.get("issueUid") or "RD-" + t["id"].upper()[:60]
@@ -455,7 +462,7 @@ def build(execute: Callable[..., Iterable], as_of: str, cfg: dict, humidity: lis
     return {
         "asOf": as_of, "suppliers": sup, "readiness": ready, "expiring": exp, "sales": sale, "revenue": rev,
         "issues": iss, "humidity": humidity,
-        "actions": actions(sup, ready, exp, humidity, sale, unit_costs(execute), issue_states(execute)),
+        "actions": actions(sup, ready, exp, humidity, sale, unit_costs(execute), issue_states(execute), str(as_of)[:10]),
         "totals": {"revenue": round(sum(r["revenue"] for r in rev), 2),
                    "openRevenue": round(sum(r["openRevenue"] for r in rev), 2)},
     }

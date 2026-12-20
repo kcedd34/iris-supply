@@ -38,7 +38,7 @@
 4. Press **Monday Dec 14, 08:00** at the top. The brief now says the air is damp right now: a 37-hour storm with a 96% peak.
 5. Open **Humidity**, press **Show lots at risk** on a spell, then **Refresh weather**. The refresh runs the SCO production and reports which issues it created, refreshed or closed.
 6. Open **Issues**. The same alerts are in SCO Issue Management.
-7. Open **What if**. On **A receipt arrives**, press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held; the note under the verdict gives the fewest units that cover the same orders. **Hold a lot** ranks the lots of a part by what holding them would cost. **Shipments run late** shows after how many days orders break. **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it. **Which truck first** ranks every shipment on the road by the orders it would free, and **Stop buying** lists the purchase lines that can wait. Then open **Activity** to see what was done and what it did to the open list.
+7. Open **What if**. On **A receipt arrives**, press **Exactly 21 days left** to see a receipt ship on its arrival day only, then **20 days left** to see it held; the note under the verdict gives the fewest units that cover the same orders. **Hold a lot** ranks the lots of a part by what holding them would cost. **Shipments run late** shows after how many days orders break. **Fix the shortage** shows the part that blocks lines if everything runs a week late, and which suppliers could still deliver it. **Which truck first** ranks every shipment on the road by the orders it would free, and **Stop buying** lists the purchase lines that can wait, marks which parts stay covered under a stricter shelf-life rule, and gives the suppliers to call. Every action on the brief says by when to decide. Then open **Activity** to see what was done and what it did to the open list.
 8. Open **Production errors** for the errors and warnings of the SCO production, by host and over time.
 9. Press `Ctrl K` anywhere to jump to a supplier, an item or a page.
 
@@ -124,10 +124,10 @@ IPM: `module.xml` is ready and `scripts/test-ipm.sh` installs it on a clean SCO 
 
 | Suite | Command | Count |
 |---|---|---|
-| Python (business rules and sign-in, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 208 |
+| Python (business rules and sign-in, against the real dataset in SQLite) | `python3 -m pytest tests/python` | 210 |
 | ObjectScript (installed system: API, sign-in, KPIs, issues, production) | `scripts/test-objectscript.sh` | 11 classes |
-| Interface components | `cd frontend && npm test` | 110 |
-| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 164 |
+| Interface components | `cd frontend && npm test` | 111 |
+| End to end, with accessibility checks (Chromium, desktop and phone) | `cd frontend && npx playwright test` | 166 |
 
 ## Repository
 

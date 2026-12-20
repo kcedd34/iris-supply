@@ -93,3 +93,21 @@ def test_issue_states_default_to_open_and_read_the_table(db):
     states = brief.issue_states(lambda sql, *p: db.execute(sql, p).fetchall())
     assert states["RD-X"] == "closed" and states["RD-Y"] == "open"
     db.execute("DELETE FROM SC_Data.Issue WHERE uid IN ('RD-X', 'RD-Y')")
+
+
+def test_every_action_says_by_when_to_decide():
+    todo = by_id(build())
+    assert todo["humidity-HUM-2026121400-LOC"]["decideBy"] == "Within 19 hours, before the damp air arrives"
+    assert todo["call-sup-1"]["decideBy"].startswith("Today")
+    assert todo["short-PROD1"]["decideBy"].startswith("Today")
+    assert todo["expired"]["decideBy"] and todo["late-orders"]["decideBy"]
+    sup = supplier("sup-2")
+    sup["notShipped"]["nextShipBy"] = "2026-12-16"
+    assert by_id(build(supplier_rows=[sup]))["call-sup-2"]["decideBy"] == "Before 2026-12-16, the next order that must ship"
+
+
+def test_a_ship_by_date_in_the_past_is_called_overdue():
+    sup = supplier("sup-3")
+    sup["notShipped"]["nextShipBy"] = "2026-12-09"
+    todo = brief.actions([sup], READY, EXPIRING, [SPELL], SALES, COSTS, {}, "2026-12-14")
+    assert by_id(todo)["call-sup-3"]["decideBy"].startswith("Overdue since 2026-12-09")

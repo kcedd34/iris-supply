@@ -15,6 +15,8 @@ from . import brief, lots as lots_mod, whatif
 
 OPEN_PURCHASE = ("open", "partialship")
 MAX_PARTS = 40
+MAX_SUPPLIERS = 10
+STRESS_EXTRA_DAYS = 7
 
 
 def _rows(execute, sql, *params):
@@ -58,10 +60,12 @@ def covered_purchases(execute: Callable[..., Iterable], as_of: str, cfg: dict, m
     stamp, days, now, lines, boms = whatif._context(execute, as_of, cfg, min_days, horizon_days)
     limit = now + timedelta(days=horizon_days)
     need = demand_by_part(lines, boms)
-    on_hand = defaultdict(float)
+    on_hand, strict = defaultdict(float), defaultdict(float)
     for entry in whatif.stock_entries(execute, cfg["warehouse"]):
         if entry["expires"] is None or entry["expires"] >= stamp + timedelta(days=days):
             on_hand[entry["part"]] += entry["left"]
+        if entry["expires"] is None or entry["expires"] >= stamp + timedelta(days=days + STRESS_EXTRA_DAYS):
+            strict[entry["part"]] += entry["left"]
     road = defaultdict(float)
     for entry in whatif.inbound_entries(execute, now):
         if entry["from"] <= limit:
@@ -73,15 +77,23 @@ def covered_purchases(execute: Callable[..., Iterable], as_of: str, cfg: dict, m
     by_part = defaultdict(list)
     for line in open_purchase_lines(execute):
         by_part[line["part"]].append(line)
-    parts = []
+    parts, per_supplier = [], defaultdict(lambda: {"lines": 0, "units": 0.0, "value": 0.0, "parts": set()})
     for part, buying in by_part.items():
         needed, have, coming = need.get(part, 0.0), on_hand.get(part, 0.0), road.get(part, 0.0)
         if have < needed or part in blocking:
             continue
         buying.sort(key=lambda l: (-l["value"], l["line"]))
+        safe = strict.get(part, 0.0) >= needed
+        for l in buying:
+            row = per_supplier[l["supplier"]]
+            row["lines"] += 1
+            row["units"] += l["left"]
+            row["value"] += l["value"]
+            row["parts"].add(part)
         parts.append({
             "item": part, "name": items.get(part, part), "demand": round(needed, 2), "onHand": round(have, 2),
             "onTheRoad": round(coming, 2), "surplus": round(have - needed, 2),
+            "safe": safe, "stressOnHand": round(strict.get(part, 0.0), 2),
             "reason": ("No open order due in the next %d days needs it." % horizon_days) if needed == 0
                       else "The stock on hand covers the open orders with %s units to spare." % f"{have - needed:,.0f}",
             "lines": len(buying), "units": round(sum(l["left"] for l in buying), 2), "value": round(sum(l["value"] for l in buying), 2),
@@ -90,9 +102,14 @@ def covered_purchases(execute: Callable[..., Iterable], as_of: str, cfg: dict, m
                                "value": l["value"], "due": l["due"].isoformat() if l["due"] else None}
                               for l in buying[:10]]})
     parts.sort(key=lambda p: (-p["value"], p["item"]))
-    return 200, {"asOf": lots_mod.fmt(stamp), "policy": {"minShelfDays": days, "horizonDays": horizon_days},
+    callsheet = sorted(({"supplier": sid, "supplierName": suppliers.get(sid, sid), "lines": r["lines"], "units": round(r["units"], 2),
+                         "value": round(r["value"], 2), "parts": len(r["parts"])} for sid, r in per_supplier.items()),
+                       key=lambda r: (-r["value"], r["supplier"]))
+    safe_parts = [p for p in parts if p["safe"]]
+    return 200, {"asOf": lots_mod.fmt(stamp), "policy": {"minShelfDays": days, "horizonDays": horizon_days, "stressShelfDays": days + STRESS_EXTRA_DAYS},
                  "summary": {"parts": len(parts), "lines": sum(p["lines"] for p in parts), "units": round(sum(p["units"] for p in parts), 2),
-                             "value": round(sum(p["value"] for p in parts), 2)},
-                 "parts": parts[:MAX_PARTS],
+                             "value": round(sum(p["value"] for p in parts), 2),
+                             "safeParts": len(safe_parts), "safeValue": round(sum(p["value"] for p in safe_parts), 2)},
+                 "parts": parts[:MAX_PARTS], "bySupplier": callsheet[:MAX_SUPPLIERS],
                  "note": "Purchase order lines that have not shipped yet, for parts the stock on hand already covers. Shipments on the road are not counted. "
                          "Demand beyond the horizon is not counted. Nothing is cancelled or written to SCO."}

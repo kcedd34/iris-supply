@@ -69,6 +69,10 @@ function BuyingPart({ part }: { part: CoveredPart }) {
     <Card>
       <CardHead title={`${part.name} (${part.item})`} note={`${plural(part.lines, "purchase line")} not shipped yet, ${count(part.units)} units, ${money(part.value)}`} />
       <div className="card-body stack">
+        <p className="small" data-testid="buying-stress">
+          <strong>{part.safe ? "Safe to stop." : "Borderline."}</strong>{" "}
+          {part.safe ? "Still covered if every lot needs a week more shelf life." : "Covered today, but not if the shelf-life rule gets a week stricter. Push the line out instead of cancelling it."}
+        </p>
         <p className="small" data-testid="buying-reason">{part.reason} {count(part.onHand)} on hand against {count(part.demand)} needed{part.onTheRoad > 0 ? `; ${count(part.onTheRoad)} more are on the road` : ""}.</p>
         <details>
           <summary>{part.lines > part.purchaseLines.length ? `The ${part.purchaseLines.length} largest of ${part.lines} purchase lines` : "The purchase lines"}</summary>
@@ -116,6 +120,21 @@ export function BuyingPanel() {
               <Stat label="Purchase lines to review" value={count(data.summary.lines)} />
               <Stat label="Value not yet shipped" value={money(data.summary.value)} tone="good" note={`${count(data.summary.units)} units`} />
             </div>
+          )}
+          {data.bySupplier.length > 0 && (
+            <Card>
+              <CardHead title="Who to call" note={`${data.summary.safeParts} of ${data.summary.parts} parts are safe to stop, worth ${money(data.summary.safeValue)}`} />
+              <div className="table-wrap">
+                <table className="table" data-testid="buying-callsheet">
+                  <thead><tr><th>Supplier</th><th className="num">Parts</th><th className="num">Purchase lines</th><th className="num">Units</th><th className="num">Value to push out</th></tr></thead>
+                  <tbody>
+                    {data.bySupplier.map((s) => (
+                      <tr key={s.supplier} data-testid="callsheet-row"><td>{s.supplierName}</td><td className="num">{count(s.parts)}</td><td className="num">{count(s.lines)}</td><td className="num">{count(s.units)}</td><td className="num">{money(s.value)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
           )}
           {data.parts.map((p) => <BuyingPart key={p.item} part={p} />)}
           <p className="muted small" style={{ maxWidth: 680 }}>{data.note} Raise the look-ahead to see which parts the later orders still need.</p>

@@ -47,6 +47,12 @@ test.describe("Monday brief", () => {
     await expect(page.getByRole("button", { name: "Monday Dec 14, 08:00" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  test("every open action says by when to decide", async ({ page }) => {
+    await open(page);
+    const first = page.getByTestId("action").first();
+    await expect(first.getByTestId("decide-by")).toContainText("Decide by:");
+  });
+
   test("shows all actions on request", async ({ page }) => {
     await open(page);
     const before = await page.getByRole("list").filter({ has: page.locator(".ticket") }).locator(".ticket").count();

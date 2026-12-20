@@ -44,6 +44,14 @@ test.describe("What if: stop buying", () => {
     await expect(page.getByRole("columnheader", { name: "Delivery due" }).first()).toBeVisible();
   });
 
+  test("marks which parts survive a stricter shelf-life rule and lists who to call", async ({ page }) => {
+    await open(page, "/whatif?tab=buying");
+    await expect(page.getByTestId("buying-headline")).toContainText("10 parts");
+    await expect(page.getByTestId("buying-stress").first()).toContainText(/Safe to stop\.|Borderline\./);
+    expect(await page.getByTestId("callsheet-row").count()).toBeGreaterThan(0);
+    await expect(page.getByTestId("buying-callsheet")).toContainText("Value to push out");
+  });
+
   test("looking further ahead can only shrink the list", async ({ page }) => {
     await open(page, "/whatif?tab=buying");
     await expect(page.getByTestId("buying-headline")).toContainText("10 parts");
